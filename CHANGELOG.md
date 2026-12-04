@@ -1,5 +1,10 @@
 # Arc changelog
 
+## 0.9.6a
+
+- Added missing keywords to new settings.
+- Debug is now a keyword
+
 ## 0.9.6
 
 ### PLAYER
