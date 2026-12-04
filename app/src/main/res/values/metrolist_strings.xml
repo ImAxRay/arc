@@ -1008,6 +1008,8 @@
     <string name="arc_addons_note">Arc comes with no add-ons. Only add sources you are allowed to use, ideally ones that sign in with your own account.</string>
     <string name="arc_audio_details">Audio details in the player</string>
     <string name="arc_audio_details_desc">Codec and bitrate next to the time, or bit depth and sample rate for lossless</string>
+    <string name="arc_debug_keywords">debug, developer, diagnostics, logs, test mode</string>
+    <string name="arc_skip_offtopic_keywords">sponsorblock, sponsor, intro, outro, skits, talk, skip</string>
     <string name="arc_audio_details_keywords">technical, nerds, data, stats, codec, bitrate, sample rate, bit depth, quality</string>
     <string name="arc_settings_listening">Listening</string>
     <string name="arc_settings_look">Look</string>

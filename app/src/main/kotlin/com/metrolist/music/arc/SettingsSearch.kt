@@ -50,8 +50,8 @@ import com.metrolist.music.constants.VarispeedKey
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.rememberPreference
 
-/** [keywords]: other words people search for this row by, comma separated. */
-private class SettingsEntry(val title: Int, val route: String, val section: Int, val keywords: Int? = null)
+/** [keywords]: other words people search for this row by, comma separated. [debug] rows also come up for "debug". */
+private class SettingsEntry(val title: Int, val route: String, val section: Int, val keywords: Int? = null, val debug: Boolean = false)
 
 private val RecentSettingsKey = stringPreferencesKey("arcRecentSettings")
 private const val RECENT_SETTINGS = 3
@@ -173,7 +173,8 @@ fun ArcSettingsSearch(navController: NavController): Boolean {
     var query by rememberSaveable { mutableStateOf("") }
     val entries = remember {
         SETTINGS_INDEX.map { entry ->
-            val keywords = entry.keywords?.let { context.getString(it).split(',').map(String::trim) }.orEmpty()
+            val keywords = listOfNotNull(entry.keywords, R.string.arc_debug_keywords.takeIf { entry.debug })
+                .flatMap { context.getString(it).split(',').map(String::trim) }
             Triple(context.getString(entry.title), context.getString(entry.section), entry.route) to keywords
         }
     }
@@ -213,7 +214,7 @@ fun ArcSettingsSearch(navController: NavController): Boolean {
     return true
 }
 
-// Built from the titles in ui/screens/settings. A row added upstream won't appear here until it's listed.
+// Built from the titles in ui/screens/settings. SettingsSearchIndexTest fails when a settings row is missing here.
 private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.ai_lyrics_translation, "settings/ai", R.string.ai_lyrics_translation),
     SettingsEntry(R.string.ai_provider_help, "settings/ai", R.string.ai_lyrics_translation),
@@ -320,7 +321,7 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.arc_privacy_screen, "settings/privacy", R.string.privacy),
     SettingsEntry(R.string.arc_usage, "settings/privacy", R.string.privacy, R.string.arc_usage_keywords),
     SettingsEntry(R.string.arc_usage_learn, "settings/privacy", R.string.privacy, R.string.arc_usage_keywords),
-    SettingsEntry(R.string.arc_usage_export, "settings/privacy", R.string.privacy, R.string.arc_usage_keywords),
+    SettingsEntry(R.string.arc_usage_export, "settings/privacy", R.string.privacy, R.string.arc_usage_keywords, debug = true),
     SettingsEntry(R.string.arc_usage_forget, "settings/privacy", R.string.privacy, R.string.arc_usage_keywords),
     SettingsEntry(R.string.lyrics_romanize_as_main, "settings/content/romanization", R.string.lyrics_romanization),
     SettingsEntry(R.string.line_by_line_option_title, "settings/content/romanization", R.string.lyrics_romanization),
@@ -374,7 +375,7 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.listen_together_auto_approval_joins, "settings/integrations/listen_together", R.string.integrations),
     SettingsEntry(R.string.listen_together_auto_approval_suggestions, "settings/integrations/listen_together", R.string.integrations),
     SettingsEntry(R.string.listen_together_sync_volume, "settings/integrations/listen_together", R.string.integrations),
-    SettingsEntry(R.string.listen_together_view_logs, "settings/integrations/listen_together", R.string.integrations),
+    SettingsEntry(R.string.listen_together_view_logs, "settings/integrations/listen_together", R.string.integrations, debug = true),
     SettingsEntry(R.string.listen_together, "settings/integrations/listen_together", R.string.integrations),
     SettingsEntry(R.string.listen_together_logs, "settings/integrations/listen_together", R.string.integrations),
     SettingsEntry(R.string.listen_together_choose_server, "settings/integrations/listen_together", R.string.integrations),
@@ -386,7 +387,7 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.home, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.arc_home_background, "settings/appearance", LOOKS),
     SettingsEntry(R.string.arc_speed_dial_rows, "settings/appearance", R.string.appearance),
-    SettingsEntry(R.string.arc_audio_details, "settings/appearance", R.string.appearance, R.string.arc_audio_details_keywords),
+    SettingsEntry(R.string.arc_audio_details, "settings/appearance", R.string.appearance, R.string.arc_audio_details_keywords, debug = true),
     SettingsEntry(R.string.arc_settings_library_search, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.equalizer, "settings/sound", R.string.arc_settings_sound),
     SettingsEntry(R.string.arc_quality_wifi, "settings/sound", R.string.arc_settings_sound),
@@ -399,6 +400,32 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.arc_addons, "settings/addons", R.string.arc_settings_sources),
     SettingsEntry(R.string.arc_japanese_dictionary, "settings/content/romanization", R.string.lyrics_romanization),
     SettingsEntry(R.string.romanize_languages, "settings/content/romanization", R.string.lyrics_romanization),
+    SettingsEntry(R.string.arc_settings_library, "settings/library", R.string.arc_settings_library),
+    SettingsEntry(R.string.arc_settings_queue, "settings/queue", R.string.arc_settings_queue),
+    SettingsEntry(R.string.arc_settings_region, "settings/region", R.string.arc_settings_region),
+    SettingsEntry(R.string.arc_skip_offtopic, "settings/sound", R.string.arc_settings_sound, R.string.arc_skip_offtopic_keywords),
+    SettingsEntry(R.string.arc_music_videos, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_video_quality_wifi, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_video_quality_mobile, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_radio_songs_only, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_search_videos, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_video_button, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_download_existing_liked, "settings/storage", R.string.storage),
+    SettingsEntry(R.string.arc_addons_on, "settings/addons", R.string.arc_addons),
+    SettingsEntry(R.string.arc_addons_only, "settings/addons", R.string.arc_addons, debug = true),
+    SettingsEntry(R.string.arc_addon_notes, "settings/addons", R.string.arc_addons, debug = true),
+    SettingsEntry(R.string.arc_addon_history, "settings/addons", R.string.arc_addons, debug = true),
+    SettingsEntry(R.string.arc_addons_share, "settings/addons", R.string.arc_addons),
+    SettingsEntry(R.string.arc_addons_import, "settings/addons", R.string.arc_addons),
+    SettingsEntry(R.string.arc_drive_pick, "settings/drive", R.string.arc_drive),
+    SettingsEntry(R.string.arc_drive_pick_more, "settings/drive", R.string.arc_drive),
+    SettingsEntry(R.string.arc_drive_whole_folders, "settings/drive", R.string.arc_drive, debug = true),
+    SettingsEntry(R.string.arc_drive_sync, "settings/drive", R.string.arc_drive),
+    SettingsEntry(R.string.arc_drive_sign_out, "settings/drive", R.string.arc_drive),
+    SettingsEntry(R.string.arc_untitled_switch, "settings/untitled", R.string.arc_untitled),
+    SettingsEntry(R.string.arc_untitled_sync, "settings/untitled", R.string.arc_untitled),
+    SettingsEntry(R.string.arc_untitled_sign_in, "settings/untitled", R.string.arc_untitled),
+    SettingsEntry(R.string.arc_untitled_sign_out, "settings/untitled", R.string.arc_untitled),
 )
 
 /** Typing the author's name into settings search sends up the lyrics' balloons. */
