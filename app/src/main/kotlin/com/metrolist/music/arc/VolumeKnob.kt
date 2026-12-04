@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -40,6 +41,8 @@ import kotlin.math.sin
 private const val FULL_RANGE_DEGREES = 270f
 private const val TICKS = 40
 private const val HAPTIC_STEPS = 50
+/** Two fingers must turn this far before the knob takes over, so a resting palm or a pinch doesn't. */
+private const val START_DEGREES = 10f
 
 @Stable
 class VolumeKnobState {
@@ -51,7 +54,7 @@ class VolumeKnobState {
 
 /**
  * Two fingers twisted on the screen turn the volume like a knob: clockwise is louder. One finger is
- * left alone for everything else; once a second finger lands, the twist owns the gesture.
+ * left alone for everything else; once two fingers have turned [START_DEGREES], the twist owns the gesture.
  */
 fun Modifier.twistVolume(
     state: VolumeKnobState,
@@ -64,6 +67,7 @@ fun Modifier.twistVolume(
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var lastAngle: Float? = null
+            var startTurn = 0f
             try {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -71,19 +75,23 @@ fun Modifier.twistVolume(
                     if (pressed.isEmpty()) break
                     if (pressed.size < 2 || !enabled()) {
                         lastAngle = null
+                        startTurn = 0f
                         continue
                     }
                     val between = pressed[1].position - pressed[0].position
                     val angle = atan2(between.y, between.x) * 180f / PI.toFloat()
                     val previous = lastAngle
                     lastAngle = angle
-                    if (previous == null) {
+                    if (previous == null) continue
+                    var turn = angle - previous
+                    if (turn > 180f) turn -= 360f
+                    if (turn < -180f) turn += 360f
+                    if (!state.active) {
+                        startTurn += turn
+                        if (abs(startTurn) < START_DEGREES) continue
                         state.volume = read()
                         state.active = true
                     } else {
-                        var turn = angle - previous
-                        if (turn > 180f) turn -= 360f
-                        if (turn < -180f) turn += 360f
                         val before = state.volume
                         state.volume = (before + turn / FULL_RANGE_DEGREES).coerceIn(0f, 1f)
                         if ((before * HAPTIC_STEPS).toInt() != (state.volume * HAPTIC_STEPS).toInt()) {

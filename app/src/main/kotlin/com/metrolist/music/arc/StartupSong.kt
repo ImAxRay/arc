@@ -10,7 +10,6 @@ import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.playback.PlayerConnection
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -49,7 +48,7 @@ suspend fun playStartupSong(
     handledThisProcess = true
     if (!openedFromIcon) return
 
-    val stored = context.dataStore[ArcStartupSongKey]
+    val stored = context.dataStore.data.first()[ArcStartupSongKey]
     val choice = StartupSong.entries.firstOrNull { it.name == stored } ?: DefaultStartupSong
     if (choice == StartupSong.OFF) return
 

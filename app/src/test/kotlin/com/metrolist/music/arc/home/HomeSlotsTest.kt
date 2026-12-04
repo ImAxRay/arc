@@ -54,4 +54,29 @@ class HomeSlotsTest {
         assertEquals(listOf("youtube_home") + rows, slots.filter { it.shown }.map { it.key })
         assertEquals(slots.size, slots.distinctBy { it.key }.size)
     }
+
+    @Test
+    fun homePlaylistRoutesPreferLocalLibraryAndLikedMusic() {
+        val syncedEditable =
+            com.metrolist.music.db.entities.Playlist(
+                playlist = com.metrolist.music.db.entities.PlaylistEntity(id = "local-1", name = "Mix", browseId = "PL123", isEditable = true),
+                songCount = 0,
+                songThumbnails = emptyList(),
+            )
+        val syncedSaved =
+            com.metrolist.music.db.entities.Playlist(
+                playlist = com.metrolist.music.db.entities.PlaylistEntity(id = "local-2", name = "Saved", browseId = "PL456", isEditable = false),
+                songCount = 12,
+                songThumbnails = emptyList(),
+            )
+        val emptyUnsyncedSaved = syncedSaved.copy(songCount = 0)
+
+        assertEquals("local_playlist/local-uuid", resolveHomePlaylistRoute("local-uuid", isPinnedLocal = true, localPlaylist = null))
+        assertEquals("auto_playlist/liked", resolveHomePlaylistRoute("LM", isPinnedLocal = false, localPlaylist = null))
+        assertEquals("auto_playlist/liked", resolveHomePlaylistRoute("VLLM", isPinnedLocal = false, localPlaylist = null))
+        assertEquals("local_playlist/local-1", resolveHomePlaylistRoute("PL123", isPinnedLocal = false, localPlaylist = syncedEditable))
+        assertEquals("local_playlist/local-2", resolveHomePlaylistRoute("VLPL456", isPinnedLocal = false, localPlaylist = syncedSaved))
+        assertEquals("online_playlist/PL456", resolveHomePlaylistRoute("VLPL456", isPinnedLocal = false, localPlaylist = emptyUnsyncedSaved))
+        assertEquals("online_playlist/PL999", resolveHomePlaylistRoute("VLPL999", isPinnedLocal = false, localPlaylist = null))
+    }
 }

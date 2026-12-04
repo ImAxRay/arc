@@ -60,6 +60,7 @@ import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.PlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
@@ -139,6 +140,63 @@ fun AddToPlaylistDialogOnline(
     }
     var playlistsContainingSong by remember {
         mutableStateOf<Set<String>>(emptySet())
+    }
+
+    fun importInto(playlist: Playlist) {
+        selectedPlaylist = playlist
+        coroutineScope.launch(Dispatchers.IO) {
+            onDismiss()
+            val songsTot = songs.count()
+            if (songsTot == 0) return@launch
+            
+            val songsIdx = AtomicInteger(0)
+            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+            val missing = AtomicInteger(0)
+            val resolvedSongIds = arrayOfNulls<String>(songsTot)
+            onProgressStart(true)
+            try {
+                val jobs = songs.mapIndexed { index, song ->
+                    coroutineScope.launch {
+                        semaphore.withPermit {
+                            try {
+                                val media = importedSong(song)
+                                if (media == null) {
+                                    missing.incrementAndGet()
+                                } else {
+                                    withContext(Dispatchers.IO) {
+                                        try {
+                                            database.insert(media)
+                                        } catch (e: Exception) {
+                                            Timber.tag("Exception").e(e.toString())
+                                        }
+                                    }
+                                    resolvedSongIds[index] = media.id
+                                }
+                            } catch (e: Exception) {
+                                Timber.tag("ERROR").v(e.toString())
+                            } finally {
+                                val completed = songsIdx.incrementAndGet()
+                                onSongChange(song.title)
+                                onPercentageChange(((completed.toDouble() / songsTot) * 100).toInt())
+                            }
+                        }
+                    }
+                }
+                jobs.forEach { it.join() }
+                database.addSongsToPlaylist(
+                    playlist,
+                    resolvedSongIds.filterNotNull().map { it to null },
+                    prepend = addToPlaylistPosition.prepend,
+                )
+            } finally {
+                withContext(Dispatchers.Main) {
+                    onProgressStart(false)
+                    missing.get().takeIf { it > 0 }?.let {
+                        Toast.makeText(context, context.getString(R.string.arc_import_missing, it, songsTot), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(isVisible, playlists) {
@@ -297,62 +355,7 @@ fun AddToPlaylistDialogOnline(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(rowBg)
-                    .clickable {
-                        selectedPlaylist = playlist
-                        coroutineScope.launch(Dispatchers.IO) {
-                            onDismiss()
-                            val songsTot = songs.count()
-                            if (songsTot == 0) return@launch
-                            
-                            val songsIdx = AtomicInteger(0)
-                            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
-                            val missing = AtomicInteger(0)
-                            val resolvedSongIds = arrayOfNulls<String>(songsTot)
-                            onProgressStart(true)
-                            try {
-                                val jobs = songs.mapIndexed { index, song ->
-                                    coroutineScope.launch {
-                                        semaphore.withPermit {
-                                            try {
-                                                val media = importedSong(song)
-                                                if (media == null) {
-                                                    missing.incrementAndGet()
-                                                } else {
-                                                    withContext(Dispatchers.IO) {
-                                                        try {
-                                                            database.insert(media)
-                                                        } catch (e: Exception) {
-                                                            Timber.tag("Exception").e(e.toString())
-                                                        }
-                                                    }
-                                                    resolvedSongIds[index] = media.id
-                                                }
-                                            } catch (e: Exception) {
-                                                Timber.tag("ERROR").v(e.toString())
-                                            } finally {
-                                                val completed = songsIdx.incrementAndGet()
-                                                onSongChange(song.title)
-                                                onPercentageChange(((completed.toDouble() / songsTot) * 100).toInt())
-                                            }
-                                        }
-                                    }
-                                }
-                                jobs.forEach { it.join() }
-                                database.addSongsToPlaylist(
-                                    playlist,
-                                    resolvedSongIds.filterNotNull().map { it to null },
-                                    prepend = addToPlaylistPosition.prepend,
-                                )
-                            } finally {
-                                withContext(Dispatchers.Main) {
-                                    onProgressStart(false)
-                                    missing.get().takeIf { it > 0 }?.let {
-                                        Toast.makeText(context, context.getString(R.string.arc_import_missing, it, songsTot), Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    .clickable { importInto(playlist) }
                 )
             }
 
@@ -437,7 +440,10 @@ fun AddToPlaylistDialogOnline(
         CreatePlaylistDialog(
             onDismiss = { showCreatePlaylistDialog = false },
             initialTextFieldValue = initialTextFieldValue,
-            allowSyncing = allowSyncing
+            allowSyncing = allowSyncing,
+            onPlaylistCreated = { id ->
+                coroutineScope.launch { database.playlist(id).first()?.let(::importInto) }
+            },
         )
     }
 

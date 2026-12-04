@@ -8,7 +8,6 @@ import android.hardware.SensorManager
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.app.Activity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Decides whether the phone is lying still, face up. It has to stay flat for a moment before
@@ -57,7 +57,7 @@ internal class FlatDetector(private val settleMs: Long = 1_500L) {
 fun rememberPhoneLyingFlat(enabled: Boolean): Boolean {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val listening = enabled && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     var flat by remember { mutableStateOf(false) }
 

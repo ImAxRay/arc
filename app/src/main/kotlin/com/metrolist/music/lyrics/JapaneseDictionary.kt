@@ -67,7 +67,7 @@ object JapaneseDictionary {
         runCatching {
             _progress.value = 0f
             val part = File(d.parentFile, "kuromoji.download")
-            OkHttpClient().newCall(Request.Builder().url(URL).build()).execute().use { r ->
+            com.metrolist.music.utils.ArcHttp.client.newCall(Request.Builder().url(URL).build()).execute().use { r ->
                 if (!r.isSuccessful) error("HTTP ${r.code}")
                 val total = r.body.contentLength().takeIf { it > 0 } ?: (DOWNLOAD_MB * 1_000_000L)
                 val digest = MessageDigest.getInstance("SHA-256")

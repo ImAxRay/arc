@@ -99,6 +99,7 @@ import kotlinx.coroutines.launch
 fun AlbumMenu(
     originalAlbum: Album,
     onDismiss: () -> Unit,
+    fromHeader: Boolean = false,
 ) {
     val navController = LocalNavController.current
     val context = LocalContext.current
@@ -108,7 +109,7 @@ fun AlbumMenu(
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
     val scope = rememberCoroutineScope()
-    val libraryAlbum by database.album(originalAlbum.id).collectAsStateWithLifecycle(initialValue = originalAlbum)
+    val libraryAlbum by remember(database, originalAlbum.id) { database.album(originalAlbum.id) }.collectAsStateWithLifecycle(initialValue = originalAlbum)
     val album = libraryAlbum ?: originalAlbum
     var songs by remember {
         mutableStateOf(emptyList<Song>())
@@ -263,14 +264,16 @@ fun AlbumMenu(
         showLikedIcon = false,
         badges = {},
         trailingContent = {
-            IconButton(
-                onClick = {
-                    database.query {
-                        update(album.album.toggleLike())
-                    }
-                },
-            ) {
-                SaveIcon(saved = album.album.bookmarkedAt != null)
+            if (!fromHeader) {
+                IconButton(
+                    onClick = {
+                        database.query {
+                            update(album.album.toggleLike())
+                        }
+                    },
+                ) {
+                    SaveIcon(saved = album.album.bookmarkedAt != null)
+                }
             }
         },
     )
@@ -279,8 +282,34 @@ fun AlbumMenu(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    var showMore by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var showTransitionsDialog by remember { mutableStateOf(false) }
+    var showSetArtistDialog by remember { mutableStateOf(false) }
+    val globalCrossfadeSeconds by com.metrolist.music.utils.rememberPreference(com.metrolist.music.constants.CrossfadeDurationKey, 5f)
+    val albumTransition = com.metrolist.music.arc.rememberAlbumTransition(album.id, album.album.title)
+    if (showTransitionsDialog) {
+        com.metrolist.music.arc.AlbumCrossfadeDialog(
+            albumId = album.id,
+            albumTitle = album.album.title,
+            onDismiss = {
+                showTransitionsDialog = false
+                onDismiss()
+            },
+        )
+    }
+    if (showSetArtistDialog) {
+        com.metrolist.music.arc.SetArtistDialog(
+            songIds = songs.map { it.id },
+            initial = album.artists.joinToString { it.name },
+            albumId = album.id,
+            onDismiss = { showSetArtistDialog = false },
+            onDone = {
+                showSetArtistDialog = false
+                onDismiss()
+            },
+        )
+    }
 
     LazyColumn(
         contentPadding =
@@ -292,10 +321,10 @@ fun AlbumMenu(
             ),
     ) {
         item {
-            NewActionGrid(
-                actions =
-                    listOfNotNull(
-                        if (!isGuest) {
+            val topActions =
+                buildList {
+                    if (!isGuest && !fromHeader) {
+                        add(
                             NewAction(
                                 icon = {
                                     Icon(
@@ -317,8 +346,11 @@ fun AlbumMenu(
                                         )
                                     }
                                 },
-                            )
-
+                            ),
+                        )
+                    }
+                    if (!isGuest) {
+                        add(
                             NewAction(
                                 icon = {
                                     Icon(
@@ -343,10 +375,10 @@ fun AlbumMenu(
                                         )
                                     }
                                 },
-                            )
-                        } else {
-                            null
-                        },
+                            ),
+                        )
+                    }
+                    add(
                         NewAction(
                             icon = {
                                 Icon(
@@ -368,9 +400,12 @@ fun AlbumMenu(
                                 context.startActivity(Intent.createChooser(intent, null))
                             },
                         ),
-                    ),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
-                columns = if (isGuest) 1 else 3,
+                    )
+                }
+            NewActionGrid(
+                actions = topActions,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                columns = topActions.size.coerceIn(1, 3),
             )
         }
         item {
@@ -542,22 +577,108 @@ fun AlbumMenu(
         item { Spacer(modifier = Modifier.height(12.dp)) }
 
         item {
-            // Export album as a playlist (CSV/M3U)
-            var showExportDialog by remember { mutableStateOf(false) }
             Material3MenuGroup(
                 items =
-                    listOf(
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.export_playlist)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.share),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = { showExportDialog = true },
-                        ),
-                    ),
+                    buildList {
+                        if (album.artists.isNotEmpty()) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.view_artist)) },
+                                    description = { Text(text = album.artists.joinToString { it.name }) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.artist),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        if (album.artists.size == 1) {
+                                            navController.navigate("artist/${album.artists[0].id}")
+                                            onDismiss()
+                                        } else {
+                                            showSelectArtistDialog = true
+                                        }
+                                    },
+                                ),
+                            )
+                        }
+                        if (!showMore) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.arc_menu_more)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.more_horiz),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showMore = true },
+                                ),
+                            )
+                        } else {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.arc_album_transitions)) },
+                                    description = { Text(text = com.metrolist.music.arc.albumTransitionLabel(albumTransition, globalCrossfadeSeconds)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.linear_scale),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showTransitionsDialog = true },
+                                ),
+                            )
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.arc_set_artist)) },
+                                    description = { Text(text = stringResource(R.string.arc_set_artist_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.person),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showSetArtistDialog = true },
+                                ),
+                            )
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.export_playlist)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.share),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showExportDialog = true },
+                                ),
+                            )
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.refetch)) },
+                                    description = { Text(text = stringResource(R.string.refetch_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.sync),
+                                            contentDescription = null,
+                                            modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
+                                        )
+                                    },
+                                    onClick = {
+                                        refetchIconDegree -= 360
+                                        scope.launch(Dispatchers.IO) {
+                                            YouTube.album(album.id).onSuccess {
+                                                database.transaction {
+                                                    update(album.album, it, album.artists)
+                                                }
+                                            }
+                                        }
+                                    },
+                                ),
+                            )
+                        }
+                    },
             )
 
             val exportPlaylistStr = stringResource(R.string.export_playlist)
@@ -599,6 +720,7 @@ fun AlbumMenu(
                                 Toast.makeText(context, R.string.export_failed, Toast.LENGTH_SHORT).show()
                             }
                         showExportDialog = false
+                        onDismiss()
                     },
                     onSave = { format ->
                         val playlistSongs =
@@ -630,58 +752,10 @@ fun AlbumMenu(
                                 Toast.makeText(context, R.string.export_failed, Toast.LENGTH_SHORT).show()
                             }
                         showExportDialog = false
+                        onDismiss()
                     },
                 )
             }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items =
-                    listOf(
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.view_artist)) },
-                            description = { Text(text = album.artists.joinToString { it.name }) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.artist),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                if (album.artists.size == 1) {
-                                    navController.navigate("artist/${album.artists[0].id}")
-                                    onDismiss()
-                                } else {
-                                    showSelectArtistDialog = true
-                                }
-                            },
-                        ),
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.refetch)) },
-                            description = { Text(text = stringResource(R.string.refetch_desc)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.sync),
-                                    contentDescription = null,
-                                    modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
-                                )
-                            },
-                            onClick = {
-                                refetchIconDegree -= 360
-                                scope.launch(Dispatchers.IO) {
-                                    YouTube.album(album.id).onSuccess {
-                                        database.transaction {
-                                            update(album.album, it, album.artists)
-                                        }
-                                    }
-                                }
-                            },
-                        ),
-                    ),
-            )
         }
     }
 }

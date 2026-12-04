@@ -25,19 +25,22 @@ class BrowseViewModel @Inject constructor(
     val items = MutableStateFlow<List<YTItem>?>(emptyList())
     val title = MutableStateFlow<String?>("")
  
+    val loadFailed = MutableStateFlow(false)
+
     init {
+        load()
+    }
+
+    fun load() {
+        val id = browseId ?: return
+        loadFailed.value = false
         viewModelScope.launch {
-            browseId?.let {
-                YouTube.browse(browseId, null).onSuccess { result ->
-                    // Store the title
-                    title.value = result.title
- 
-                    // Flatten the nested structure to get all YTItems
-                    val allItems = result.items.flatMap { it.items }
-                    items.value = allItems
-                }.onFailure {
-                    reportException(it)
-                }
+            YouTube.browse(id, null).onSuccess { result ->
+                title.value = result.title
+                items.value = result.items.flatMap { it.items }
+            }.onFailure {
+                reportException(it)
+                loadFailed.value = true
             }
         }
     }

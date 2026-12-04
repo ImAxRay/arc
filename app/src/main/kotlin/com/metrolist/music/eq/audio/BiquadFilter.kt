@@ -169,26 +169,29 @@ class BiquadFilter(
         return output
     }
 
-    /**
-     * Process stereo samples (left and right channels)
-     */
-    fun processStereo(inputLeft: Double, inputRight: Double): Pair<Double, Double> {
-        // Left channel
+    fun processLeft(inputLeft: Double): Double {
         val outputLeft = b0 * inputLeft + b1 * x1L + b2 * x2L - a1 * y1L - a2 * y2L
         x2L = x1L
         x1L = inputLeft
         y2L = y1L
         y1L = outputLeft
+        return outputLeft
+    }
 
-        // Right channel
+    fun processRight(inputRight: Double): Double {
         val outputRight = b0 * inputRight + b1 * x1R + b2 * x2R - a1 * y1R - a2 * y2R
         x2R = x1R
         x1R = inputRight
         y2R = y1R
         y1R = outputRight
-
-        return Pair(outputLeft, outputRight)
+        return outputRight
     }
+
+    /**
+     * Process stereo samples (left and right channels)
+     */
+    fun processStereo(inputLeft: Double, inputRight: Double): Pair<Double, Double> =
+        Pair(processLeft(inputLeft), processRight(inputRight))
 
     /**
      * Reset filter state (clears history)

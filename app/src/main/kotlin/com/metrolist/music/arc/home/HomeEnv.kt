@@ -18,6 +18,7 @@ import com.metrolist.innertube.models.WatchEndpoint
 import com.metrolist.innertube.models.YTItem
 import com.metrolist.music.arc.isOwnFile
 import com.metrolist.music.db.MusicDatabase
+import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.toMediaItem
 import com.metrolist.music.models.MediaMetadata
@@ -26,6 +27,7 @@ import com.metrolist.music.playback.PlayerConnection
 import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.ui.component.MenuState
+import com.metrolist.music.ui.menu.PlaylistMenu
 import com.metrolist.music.ui.menu.SongMenu
 import com.metrolist.music.ui.menu.YouTubeAlbumMenu
 import com.metrolist.music.ui.menu.YouTubeArtistMenu
@@ -33,6 +35,25 @@ import com.metrolist.music.ui.menu.YouTubePlaylistMenu
 import com.metrolist.music.ui.menu.YouTubeSongMenu
 import com.metrolist.music.viewmodels.HomeViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun shouldOpenLocalPlaylist(playlist: Playlist?): Boolean =
+    playlist != null && (playlist.playlist.isEditable || playlist.songCount > 0)
+
+internal fun resolveHomePlaylistRoute(
+    itemId: String,
+    isPinnedLocal: Boolean,
+    localPlaylist: Playlist?,
+): String {
+    if (isPinnedLocal) return "local_playlist/$itemId"
+    val normalized = itemId.removePrefix("VL")
+    if (normalized == "LM") return "auto_playlist/liked"
+    if (shouldOpenLocalPlaylist(localPlaylist)) return "local_playlist/${localPlaylist!!.id}"
+    return "online_playlist/$normalized"
+}
 
 /** What every Home module needs from the screen around it. Built once per screen size. */
 @Stable
@@ -86,10 +107,18 @@ class HomeEnv(
 
             is ArtistItem -> navController.navigate("artist/${item.id}")
 
-            is PlaylistItem ->
-                navController.navigate(
-                    if (pinnedTypes.value[item.id] == "LOCAL_PLAYLIST") "local_playlist/${item.id}" else "online_playlist/${item.id}",
-                )
+            is PlaylistItem -> {
+                val isPinnedLocal = pinnedTypes.value[item.id] == "LOCAL_PLAYLIST"
+                val normalized = item.id.removePrefix("VL")
+                if (isPinnedLocal || normalized == "LM") {
+                    navController.navigate(resolveHomePlaylistRoute(item.id, isPinnedLocal, null))
+                } else {
+                    scope.launch {
+                        val local = withContext(Dispatchers.IO) { findLocalPlaylist(item.id, isPinnedLocal = false) }
+                        navController.navigate(resolveHomePlaylistRoute(item.id, isPinnedLocal = false, localPlaylist = local))
+                    }
+                }
+            }
 
             is PodcastItem -> navController.navigate("online_podcast/${item.id}")
 
@@ -101,16 +130,40 @@ class HomeEnv(
         }
     }
 
+    private suspend fun findLocalPlaylist(itemId: String, isPinnedLocal: Boolean): Playlist? {
+        if (isPinnedLocal) return database.playlist(itemId).first()
+        val normalized = itemId.removePrefix("VL")
+        return database.playlistByBrowseId(itemId).first()
+            ?: normalized.takeIf { it != itemId }?.let { database.playlistByBrowseId(it).first() }
+            ?: database.playlistByBrowseId("VL$normalized").first()
+    }
+
     /** Opens an item's menu. A hold on a [homeTile] gives the haptic; rows and ⋮ buttons call [holdHaptic] themselves. */
     fun showYtItemMenu(item: YTItem) {
+        if (item is PlaylistItem) {
+            val isPinnedLocal = pinnedTypes.value[item.id] == "LOCAL_PLAYLIST"
+            scope.launch {
+                val local = withContext(Dispatchers.IO) { findLocalPlaylist(item.id, isPinnedLocal) }
+                if (isPinnedLocal) {
+                    if (local != null) {
+                        menuState.show { PlaylistMenu(playlist = local, coroutineScope = scope, onDismiss = menuState::dismiss) }
+                    }
+                } else if (shouldOpenLocalPlaylist(local)) {
+                    menuState.show { PlaylistMenu(playlist = local!!, coroutineScope = scope, onDismiss = menuState::dismiss) }
+                } else {
+                    menuState.show { YouTubePlaylistMenu(playlist = item, coroutineScope = scope, onDismiss = menuState::dismiss) }
+                }
+            }
+            return
+        }
         menuState.show {
             when (item) {
                 is SongItem -> YouTubeSongMenu(song = item, onDismiss = menuState::dismiss)
                 is AlbumItem -> YouTubeAlbumMenu(albumItem = item, onDismiss = menuState::dismiss)
                 is ArtistItem -> YouTubeArtistMenu(artist = item, onDismiss = menuState::dismiss)
-                is PlaylistItem -> YouTubePlaylistMenu(playlist = item, coroutineScope = scope, onDismiss = menuState::dismiss)
                 is PodcastItem -> YouTubePlaylistMenu(playlist = item.asPlaylistItem(), coroutineScope = scope, onDismiss = menuState::dismiss)
                 is EpisodeItem -> YouTubeSongMenu(song = item.asSongItem(), onDismiss = menuState::dismiss)
+                is PlaylistItem -> Unit
             }
         }
     }

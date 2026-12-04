@@ -60,7 +60,7 @@ fun DailyDiscoverCard(
 ) {
     val navController = LocalNavController.current
     val database = LocalDatabase.current
-    val playCount by database.getLifetimePlayCount(dailyDiscover.recommendation.id).collectAsStateWithLifecycle(initialValue = 0)
+    val playCount by remember(database, dailyDiscover.recommendation.id) { database.getLifetimePlayCount(dailyDiscover.recommendation.id) }.collectAsStateWithLifecycle(initialValue = 0)
     val menuState = LocalMenuState.current
     val haptic = LocalHapticFeedback.current
     val artistNameAliases = LocalArtistNameAliases.current
@@ -77,6 +77,7 @@ fun DailyDiscoverCard(
                     onClick = onClick,
                     onLongClick = {
                         if (song != null) {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                             menuState.show {
                                 YouTubeSongMenu(
                                     song = song,
@@ -201,9 +202,14 @@ fun DailyDiscoverModule(env: HomeEnv) {
     Column {
         ModuleHeader(
             title = title,
-            onPlay = {
-                env.playAll(title, discoverList.mapNotNull { (it.recommendation as? SongItem)?.toMediaMetadata()?.toMediaItem() })
-            },
+            onPlay =
+                if (env.isListenTogetherGuest) {
+                    null
+                } else {
+                    {
+                        env.playAll(title, discoverList.mapNotNull { (it.recommendation as? SongItem)?.toMediaMetadata()?.toMediaItem() })
+                    }
+                },
         )
         Box(
             modifier = Modifier.fillMaxWidth().height(340.dp).padding(horizontal = 16.dp),

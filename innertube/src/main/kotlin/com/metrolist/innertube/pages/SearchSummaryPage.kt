@@ -84,7 +84,7 @@ data class SearchSummaryPage(
                             renderer.title.runs
                                 ?.firstOrNull()
                                 ?.text ?: return null,
-                        artists = PageHelper.extractArtists(renderer.subtitle.runs),
+                        artists = PageHelper.extractArtistsOrPlain(subtitle, hasTypePrefix = true),
                         album =
                             subtitle?.getOrNull(2)?.firstOrNull()?.takeIf { it.navigationEndpoint?.browseEndpoint != null }?.let {
                                 Album(
@@ -144,7 +144,7 @@ data class SearchSummaryPage(
                             renderer.title.runs
                                 ?.firstOrNull()
                                 ?.text ?: return null,
-                        artists = PageHelper.extractArtists(renderer.subtitle.runs),
+                        artists = PageHelper.extractArtistsOrPlain(subtitle, hasTypePrefix = true),
                         year = null,
                         thumbnail = renderer.thumbnail.getThumbnailUrl() ?: return null,
                         explicit =

@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +52,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.R
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.utils.dataStore
@@ -66,6 +66,8 @@ internal val HintTail = 10.dp
 val SearchMicKey = booleanPreferencesKey("arcSearchMic")
 private val SearchHoldHintShownKey = booleanPreferencesKey("arcSearchHoldHintShown")
 private val LyricsHoldHintShownKey = booleanPreferencesKey("arcLyricsHoldHintShown")
+private val RepeatHoldHintShownKey = booleanPreferencesKey("arcRepeatHoldHintShown")
+private val MiniCoverPauseHintShownKey = booleanPreferencesKey("arcMiniCoverPauseHintShown")
 private val BundledLyricsSeenKey = androidx.datastore.preferences.core.stringSetPreferencesKey("arcBundledLyricsSeen")
 
 /** Hints waiting for their moment. Lives outside Compose so a hint survives the screen it was earned on. */
@@ -77,6 +79,9 @@ object ArcHints {
 
     /** The lyrics menu was opened the long way, so the lyrics button should say holding it is the short one. */
     var lyricsHold by mutableStateOf(false)
+
+    /** A-B loop was used from the 3-dot menu, so the repeat button should teach holding it. */
+    var repeatHold by mutableStateOf(false)
 }
 
 /**
@@ -199,11 +204,14 @@ suspend fun resetHints(context: android.content.Context) {
     ArcHints.recognitionFromMic = false
     ArcHints.searchHold = false
     ArcHints.lyricsHold = false
+    ArcHints.repeatHold = false
     context.dataStore.edit {
         it.remove(PlayHoldTriedKey)
         it[PlayerRunsKey] = HINT_FIRST_RUN - 1
         it.remove(SearchHoldHintShownKey)
         it.remove(LyricsHoldHintShownKey)
+        it.remove(RepeatHoldHintShownKey)
+        it.remove(MiniCoverPauseHintShownKey)
         it.remove(PlayHoldActionKey)
         it[SearchMicKey] = true
     }
@@ -234,13 +242,55 @@ suspend fun lyricsHoldFound(context: android.content.Context) {
     ArcHints.lyricsHold = false
 }
 
+/** A-B loop was opened from the 3-dot menu: teach holding the Repeat button once. */
+suspend fun earnRepeatHoldHint(context: android.content.Context) {
+    if (context.dataStore.data.first()[RepeatHoldHintShownKey] != true) ArcHints.repeatHold = true
+}
+
+/** The user held the Repeat button (or dismissed the hint), so stop showing it. */
+suspend fun repeatHoldFound(context: android.content.Context) {
+    context.dataStore.edit { it[RepeatHoldHintShownKey] = true }
+    ArcHints.repeatHold = false
+}
+
+/** Over the player's Repeat button after using A-B loop from the 3-dot menu. */
+@Composable
+fun BoxScope.RepeatHoldHint() {
+    val menuVisible = LocalMenuState.current.isVisible
+    if (!ArcHints.repeatHold || menuVisible) return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    var tailAtEnd by remember { mutableStateOf<Boolean?>(null) }
+    Box(Modifier.matchParentSize().onGloballyPositioned { tailAtEnd = it.boundsInWindow().center.x > windowWidth / 2f })
+    val end = tailAtEnd ?: return
+    Popup(
+        popupPositionProvider = rememberHintPosition(end),
+        properties = PopupProperties(focusable = false, clippingEnabled = false),
+    ) {
+        val text = MaterialTheme.colorScheme.surface
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+                Modifier
+                    .widthIn(max = 260.dp)
+                    .hintMotion(true, if (end) 1f else 0f)
+                    .hintBubble(MaterialTheme.colorScheme.onSurface, SearchHintTailInset, end),
+        ) {
+            Text(stringResource(R.string.arc_hint_repeat_hold), style = MaterialTheme.typography.titleSmall, color = text)
+            HintAction(stringResource(R.string.arc_hint_got_it), text, strong = true) { scope.launch { repeatHoldFound(context) } }
+        }
+    }
+}
+
 /**
  * Over the player's lyrics button, once the lyrics menu has closed: holding the button opens it.
  * Put inside the button so the bubble anchors to it.
  */
 @Composable
 fun BoxScope.LyricsHoldHint() {
-    if (!ArcHints.lyricsHold || LocalMenuState.current.isVisible) return
+    val menuVisible = LocalMenuState.current.isVisible
+    if (!ArcHints.lyricsHold || menuVisible) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val windowWidth = LocalWindowInfo.current.containerSize.width
@@ -266,6 +316,39 @@ fun BoxScope.LyricsHoldHint() {
     }
 }
 
+/** The user tapped the mini-player cover (or dismissed the hint), so stop showing it. */
+suspend fun miniCoverPauseFound(context: android.content.Context) {
+    context.dataStore.edit { it[MiniCoverPauseHintShownKey] = true }
+}
+
+/** Over the mini-player cover the first time a song plays while collapsed, so tap-to-pause is discoverable. */
+@Composable
+fun BoxScope.MiniCoverPauseHint(visible: Boolean) {
+    val menuVisible = LocalMenuState.current.isVisible
+    if (!visible || menuVisible || ArcHints.searchHold) return
+    val context = LocalContext.current
+    val seen by remember { context.dataStore.data.map { it[MiniCoverPauseHintShownKey] == true } }.collectAsStateWithLifecycle(null)
+    if (seen != false) return
+    val scope = rememberCoroutineScope()
+    Popup(
+        popupPositionProvider = rememberHintPosition(tailAtEnd = false),
+        properties = PopupProperties(focusable = false, clippingEnabled = false),
+    ) {
+        val text = MaterialTheme.colorScheme.surface
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+                Modifier
+                    .widthIn(max = 260.dp)
+                    .hintMotion(true, 0f)
+                    .hintBubble(MaterialTheme.colorScheme.onSurface, SearchHintTailInset, tailAtEnd = false),
+        ) {
+            Text(stringResource(R.string.arc_hint_mini_cover_pause), style = MaterialTheme.typography.titleSmall, color = text)
+            HintAction(stringResource(R.string.arc_hint_got_it), text, strong = true) { scope.launch { miniCoverPauseFound(context) } }
+        }
+    }
+}
+
 /**
  * Over the player's lyrics button while a song bundled with Arc plays and its lyrics were never opened: stays until
  * they are, and tapping it opens them.
@@ -274,14 +357,15 @@ fun BoxScope.LyricsHoldHint() {
 fun BoxScope.BundledLyricsHint(lyricsOpen: Boolean, onLyrics: () -> Unit) {
     val context = LocalContext.current
     val metadata by (com.metrolist.music.LocalPlayerConnection.current ?: return).mediaMetadata
-        .collectAsState()
+        .collectAsStateWithLifecycle()
     val id = metadata?.id?.takeIf { BundledTracks.isBundled(it) } ?: return
-    val seen by remember { context.dataStore.data.map { it[BundledLyricsSeenKey].orEmpty() } }.collectAsState(null)
+    val seen by remember { context.dataStore.data.map { it[BundledLyricsSeenKey].orEmpty() } }.collectAsStateWithLifecycle(null)
     val seenIds = seen ?: return
     LaunchedEffect(lyricsOpen, id) {
         if (lyricsOpen && id !in seenIds) context.dataStore.edit { it[BundledLyricsSeenKey] = it[BundledLyricsSeenKey].orEmpty() + id }
     }
-    if (lyricsOpen || id in seenIds || LocalMenuState.current.isVisible) return
+    val menuVisible = LocalMenuState.current.isVisible
+    if (lyricsOpen || id in seenIds || menuVisible) return
     val windowWidth = LocalWindowInfo.current.containerSize.width
     var tailAtEnd by remember { mutableStateOf<Boolean?>(null) }
     Box(Modifier.matchParentSize().onGloballyPositioned { tailAtEnd = it.boundsInWindow().center.x > windowWidth / 2f })

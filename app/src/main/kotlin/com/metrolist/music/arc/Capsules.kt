@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,25 +46,45 @@ class CapsuleButton(
     val tickOnPress: Boolean = true,
 )
 
-/** The app's button style: a row of bare icons, the active one marked with a dot beneath it. */
+/**
+ * The app's button style: a row of bare icons, the active one marked with a dot beneath it.
+ * Adjacent hit areas meet seamlessly (0 dp dead gap) while keeping the exact same icon spacing.
+ */
 @Composable
 fun CapsuleRow(
     buttons: List<CapsuleButton>,
     color: Color,
     modifier: Modifier = Modifier,
     size: Dp = CapsuleSize,
+    touchHeight: Dp = size + 8.dp,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(CapsuleGap), modifier = modifier) {
+    val halfGap = CapsuleGap / 2
+    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), modifier = modifier) {
         buttons.forEachIndexed { index, button ->
-            CapsulePiece(button, color, Modifier.size(size))
+            val isFirst = index == 0
+            val isLast = index == buttons.lastIndex
+            val extraStart = if (isFirst) 0.dp else halfGap
+            val extraEnd = if (isLast) 0.dp else halfGap
+            CapsulePiece(
+                button = button,
+                color = color,
+                sizing = Modifier.size(width = size + extraStart + extraEnd, height = touchHeight),
+                contentPaddingStart = extraStart,
+                contentPaddingEnd = extraEnd,
+            )
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CapsulePiece(button: CapsuleButton, color: Color, sizing: Modifier) {
-    val haptics = LocalHapticFeedback.current
+private fun CapsulePiece(
+    button: CapsuleButton,
+    color: Color,
+    sizing: Modifier,
+    contentPaddingStart: Dp = 0.dp,
+    contentPaddingEnd: Dp = 0.dp,
+) {
     val tint = button.tint ?: if (button.active) color else color.copy(alpha = 0.6f)
     Box(
         contentAlignment = Alignment.Center,
@@ -72,7 +93,7 @@ private fun CapsulePiece(button: CapsuleButton, color: Color, sizing: Modifier) 
                 .tapBounce(tick = button.tickOnPress)
                 .then(sizing)
                 .alpha(if (button.enabled) 1f else 0.35f)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(14.dp))
                 .combinedClickable(
                     enabled = button.enabled,
                     onClick = button.onClick,
@@ -82,7 +103,8 @@ private fun CapsulePiece(button: CapsuleButton, color: Color, sizing: Modifier) 
                                 hold()
                             }
                         },
-                ),
+                )
+                .padding(start = contentPaddingStart, end = contentPaddingEnd),
     ) {
         val custom = button.content
         when {
@@ -94,7 +116,7 @@ private fun CapsulePiece(button: CapsuleButton, color: Color, sizing: Modifier) 
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp)
+                    .padding(bottom = 5.dp)
                     .size(4.dp)
                     .background(color, CircleShape),
             )
@@ -112,6 +134,8 @@ fun playerExtras(
     canControl: Boolean,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
+    onRepeatHold: (() -> Unit)? = null,
+    abLoopActive: Boolean = false,
     onLyrics: () -> Unit,
     onLyricsMenu: () -> Unit,
     onMenu: () -> Unit,
@@ -129,8 +153,10 @@ fun playerExtras(
         CapsuleButton(
             if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
             onRepeat,
-            active = repeatMode != Player.REPEAT_MODE_OFF,
+            onLongClick = onRepeatHold,
+            active = repeatMode != Player.REPEAT_MODE_OFF || abLoopActive,
             enabled = canControl,
+            hint = { RepeatHoldHint() },
         ),
         CapsuleButton(R.drawable.shuffle, onShuffle, active = shuffled, enabled = canControl),
     )

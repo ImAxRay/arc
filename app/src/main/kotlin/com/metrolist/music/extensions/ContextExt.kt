@@ -12,20 +12,13 @@ import com.metrolist.innertube.utils.parseCookieString
 import com.metrolist.music.constants.InnerTubeCookieKey
 import com.metrolist.music.constants.YtmSyncKey
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 
-fun Context.isSyncEnabled(): Boolean {
-    return runBlocking {
-        dataStore.get(YtmSyncKey, true) && isUserLoggedIn()
-    }
-}
-
-fun Context.isUserLoggedIn(): Boolean {
-    return runBlocking {
-        val cookie = dataStore[InnerTubeCookieKey] ?: ""
-        "SAPISID" in parseCookieString(cookie) && isInternetConnected()
-    }
+suspend fun Context.isSyncEnabled(): Boolean {
+    val prefs = dataStore.data.first()
+    return (prefs[YtmSyncKey] ?: true) &&
+        "SAPISID" in parseCookieString(prefs[InnerTubeCookieKey] ?: "") &&
+        isInternetConnected()
 }
 
 fun Context.isInternetConnected(): Boolean {

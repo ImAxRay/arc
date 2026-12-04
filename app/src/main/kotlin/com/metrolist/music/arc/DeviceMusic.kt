@@ -16,6 +16,7 @@ import com.metrolist.music.db.entities.ArtistEntity
 import com.metrolist.music.db.entities.SongArtistMap
 import com.metrolist.music.db.entities.SongEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.Instant
@@ -62,10 +63,16 @@ object DeviceMusic {
         val added: LocalDateTime,
     )
 
+    private val syncing = kotlinx.coroutines.sync.Mutex()
+
     /** Adds new music files to the library and drops the ones deleted from the phone. Returns how many were added. */
     suspend fun sync(context: Context, database: MusicDatabase): Int = withContext(Dispatchers.IO) {
         if (!hasAccess(context)) return@withContext 0
-        val found = scan(context) ?: return@withContext 0
+        syncing.withLock { syncLocked(context, database) }
+    }
+
+    private suspend fun syncLocked(context: Context, database: MusicDatabase): Int {
+        val found = scan(context) ?: return 0
         val known = database.deviceSongIds().toSet()
         val fresh = found.filter { it.id !in known }
         val gone = known - found.mapTo(HashSet()) { it.id }
@@ -93,7 +100,7 @@ object DeviceMusic {
                 insert(SongArtistMap(songId = f.id, artistId = artistId, position = 0))
             }
         }
-        fresh.size
+        return fresh.size
     }
 
     private val searched = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -224,6 +231,38 @@ object DeviceMusic {
             }
         }.orEmpty()
     }.getOrDefault(emptyMap())
+
+    class FileQuality(val format: String?, val bytes: Long, val bits: Int?, val sampleRate: Int?, val kbps: Int?)
+
+    /** Format and size of the given phone songs, plus bitrate (Android 11+) and bit depth and sample rate (Android 14+). */
+    fun quality(context: Context, ids: Collection<String>): Map<String, FileQuality> {
+        val numbers = ids.mapNotNull { it.removePrefix(PREFIX).toLongOrNull() }
+        if (numbers.isEmpty()) return emptyMap()
+        val columns = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.SIZE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.Audio.Media.BITRATE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(MediaStore.Audio.Media.BITS_PER_SAMPLE)
+                add(MediaStore.Audio.Media.SAMPLERATE)
+            }
+        }
+        return runCatching {
+            context.contentResolver.query(collection, columns.toTypedArray(), "${MediaStore.Audio.Media._ID} IN (${numbers.joinToString(",")})", null, null)?.use { c ->
+                fun int(column: String) = c.getColumnIndex(column).takeIf { it >= 0 }?.let { c.getInt(it) }?.takeIf { it > 0 }
+                buildMap {
+                    while (c.moveToNext()) {
+                        val format = c.getString(1)?.substringAfterLast('.', "")?.uppercase()?.takeIf { it.length in 2..5 }
+                        put(
+                            PREFIX + c.getLong(0),
+                            FileQuality(format, c.getLong(2), int("bits_per_sample"), int("samplerate"), int("bitrate")?.let { it / 1000 }),
+                        )
+                    }
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyMap())
+    }
 
     /** The library ids of every music file directly in [folder]. */
     fun songsInFolder(context: Context, folder: String): List<String> = runCatching {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- World Pinch symmetrical round bulb head + steady centered eye cutout at 12 o'clock on R=45 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M50,2.1 A2.9,2.9 0 1,0 50,7.9 A2.9,2.9 0 1,0 50,2.1 Z M50,3.95 A1.05,1.05 0 1,0 50,6.05 A1.05,1.05 0 1,0 50,3.95 Z" />
+</vector>

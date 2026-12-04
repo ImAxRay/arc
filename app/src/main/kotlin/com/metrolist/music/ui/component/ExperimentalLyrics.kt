@@ -60,7 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -86,31 +85,28 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
+import com.metrolist.music.listentogether.RoomRole
+import kotlinx.coroutines.withTimeoutOrNull
 import com.metrolist.music.R
 import com.metrolist.music.constants.AiProviderKey
 import com.metrolist.music.constants.AiSystemPromptKey
 import com.metrolist.music.constants.DeeplApiKey
 import com.metrolist.music.constants.DeeplFormalityKey
-import com.metrolist.music.constants.LyricsClickKey
 import com.metrolist.music.constants.LyricsRomanizeAsMainKey
 import com.metrolist.music.constants.LyricsRomanizeCyrillicByLineKey
 import com.metrolist.music.constants.LyricsRomanizeList
-import com.metrolist.music.constants.LyricsTextPositionKey
 import com.metrolist.music.constants.OpenRouterApiKey
 import com.metrolist.music.constants.OpenRouterBaseUrlKey
 import com.metrolist.music.constants.OpenRouterDefaultBaseUrl
 import com.metrolist.music.constants.OpenRouterDefaultModel
 import com.metrolist.music.constants.OpenRouterModelKey
-import com.metrolist.music.constants.PlayerBackgroundStyle
-import com.metrolist.music.constants.PlayerBackgroundStyleKey
-import com.metrolist.music.constants.RespectAgentPositioningKey
 import com.metrolist.music.constants.ShowIntervalIndicatorKey
 import com.metrolist.music.constants.TranslateLanguageKey
 import com.metrolist.music.constants.TranslateModeKey
 import com.metrolist.music.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
-import com.metrolist.music.lyrics.LyricsEntry
+import io.github.imaxray.arc.lyrics.LyricsEntry
 import com.metrolist.music.lyrics.LyricsTranslationHelper
-import com.metrolist.music.lyrics.LyricsUtils.findActiveLineIndices
+import io.github.imaxray.arc.lyrics.LyricsUtils.findActiveLineIndices
 import com.metrolist.music.lyrics.lyricsTextLooksSynced
 import com.metrolist.music.ui.component.shimmer.ShimmerHost
 import com.metrolist.music.ui.component.shimmer.TextPlaceholder
@@ -118,17 +114,14 @@ import com.metrolist.music.ui.screens.settings.LyricsPosition
 import com.metrolist.music.ui.screens.settings.defaultList
 import com.metrolist.music.ui.utils.fadingEdge
 import com.metrolist.music.utils.ComposeToImage
-import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.LyricsViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 private const val LYRICS_ANCHOR_RATIO = 0.35f
@@ -161,7 +154,9 @@ fun ExperimentalLyrics(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val listenTogetherManager = LocalListenTogetherManager.current
-    val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
+    val listenTogetherRole = listenTogetherManager?.role?.collectAsStateWithLifecycle(RoomRole.NONE)
+    val isGuest = listenTogetherRole?.value == RoomRole.GUEST
+    val isPlayerPlayingState = playerConnection.isPlaying.collectAsStateWithLifecycle()
 
     // Arc keeps lyrics centred.
     val lyricsTextPosition = LyricsPosition.CENTER
@@ -207,8 +202,6 @@ fun ExperimentalLyrics(
     }
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle(initialValue = null)
     val lyrics = remember(lyricsEntity) { lyricsEntity?.lyrics?.trim() }
-
-    val playerBackground = PlayerBackgroundStyle.DEFAULT
 
     val enabledLanguages = remember(romanizeLyricsList.value) {
         if (romanizeLyricsList.value.isEmpty()) {
@@ -297,10 +290,7 @@ fun ExperimentalLyrics(
         }
     }
 
-    val expressiveAccent = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
-        PlayerBackgroundStyle.BLUR, PlayerBackgroundStyle.GRADIENT -> Color.White
-    }
+    val expressiveAccent = MaterialTheme.colorScheme.primary
 
     var activeLineIndices by remember { mutableStateOf(emptySet<Int>()) }
     var scrollTargetIndex by rememberSaveable { mutableIntStateOf(-1) }
@@ -333,8 +323,6 @@ fun ExperimentalLyrics(
         }
     }
 
-    var smoothPositionForSync by remember { mutableLongStateOf(0L) }
-
     LaunchedEffect(lyrics, lines) {
         if (lyrics.isNullOrEmpty() || lines.isEmpty()) {
             activeLineIndices = emptySet()
@@ -344,9 +332,20 @@ fun ExperimentalLyrics(
         var lastPlayerPos = playerConnection.player.currentPosition
         var lastUpdateTime = System.currentTimeMillis()
         var lastEffectivePosition = -1L
+        var lastComputedEffective = Long.MIN_VALUE
         
         while (isActive) {
-            withFrameNanos { _ -> }
+            val sliderNow = sliderPositionProvider()
+            val playingNow = isPlayerPlayingState.value
+            if (!playingNow && sliderNow == null && lastComputedEffective != Long.MIN_VALUE) {
+                // Suspend while paused instead of spinning at 60-120 Hz; wake immediately on play/scrub
+                // and check at 4 Hz for external seeks while paused.
+                withTimeoutOrNull(250L) {
+                    snapshotFlow { isPlayerPlayingState.value || sliderPositionProvider() != null }.first { it }
+                }
+            } else {
+                withFrameNanos { _ -> }
+            }
             val now = System.currentTimeMillis()
             val sliderPosition = sliderPositionProvider()
             isSeeking = sliderPosition != null
@@ -366,10 +365,11 @@ fun ExperimentalLyrics(
             }
             
             currentPositionState = position
-            smoothPositionForSync = position
             
             val lyricsOffset = currentSong?.song?.lyricsOffset ?: 0
             val effectivePosition = position + lyricsOffset
+            if (effectivePosition == lastComputedEffective && !isSeeking) continue
+            lastComputedEffective = effectivePosition
             
             // A seek, a tapped line or a restart moves the position in one go; the scroll target follows it either way.
             val jumped = lastEffectivePosition >= 0 && abs(effectivePosition - lastEffectivePosition) > LYRICS_JUMP_MS
@@ -470,15 +470,16 @@ fun ExperimentalLyrics(
     var flingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val velocityTracker = remember { VelocityTracker() }
     val decayAnimSpec = remember { exponentialDecay<Float>(frictionMultiplier = 1.8f) }
-    val itemHeights = remember(lyrics, mergedLyricsList) { mutableStateMapOf<Int, Int>() }
-    var isInitialLayout by remember(lyrics, mergedLyricsList) { mutableStateOf(true) }
+    // Everything measured belongs to one list. A new song's text arrives a frame or more before its lines,
+    // so keying on the text too wiped the heights of lines still on screen and they drew on top of each other.
+    val listGeneration = remember(mergedLyricsList) { Any() }
+    val itemHeights = remember(listGeneration) { mutableStateMapOf<Int, Int>() }
+    var isInitialLayout by remember(listGeneration) { mutableStateOf(true) }
+    val layingOut by rememberUpdatedState(isInitialLayout)
 
     val activeListIndex by remember(mergedLyricsList, deferredCurrentLineIndex) {
         derivedStateOf {
-            mergedLyricsList.indexOfFirst { 
-                (it is LyricsListItem.Line && it.index == deferredCurrentLineIndex) ||
-                (it is LyricsListItem.Indicator && it.afterLineIndex == deferredCurrentLineIndex)
-            }.coerceAtLeast(0)
+            resolveActiveLyricsListIndex(mergedLyricsList, deferredCurrentLineIndex)
         }
     }
 
@@ -495,57 +496,46 @@ fun ExperimentalLyrics(
         
         // Use a more permissive fallback for constraints to prevent "locks" if items are not measured yet
         val constraintLineHeightPx = with(density) { 120.dp.toPx() }
+        val itemGapPx = with(density) { LYRICS_ITEM_GAP_DP.toPx() }
+        val maxOffsetTopPadPx = with(density) { 40.dp.toPx() }
 
-        val positions = remember(itemHeights.toMap(), activeListIndex, mergedLyricsList) {
-            val map = mutableMapOf<Int, Float>()
-            if (activeListIndex == -1 || mergedLyricsList.isEmpty()) return@remember map
-            
-            map[activeListIndex] = 0f
-            var currentY = 0f
-            for (i in activeListIndex - 1 downTo 0) {
-                val item = mergedLyricsList[i]
-                val below = mergedLyricsList[i + 1]
-                val height = itemHeights[i]?.toFloat() ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
-                val noGap = (below as? LyricsListItem.Line)?.entry?.isBackground == true || below is LyricsListItem.Indicator
-                currentY -= (height + if (noGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() })
-                map[i] = currentY
+        val layoutMetrics by remember(activeListIndex, mergedLyricsList, lineHeightPx, indicatorHeightPx, constraintLineHeightPx, itemGapPx, maxOffsetTopPadPx) {
+            derivedStateOf {
+                val map = HashMap<Int, Float>(mergedLyricsList.size)
+                if (activeListIndex == -1 || mergedLyricsList.isEmpty()) {
+                    return@derivedStateOf Triple(map, 0f, 0f)
+                }
+                map[activeListIndex] = 0f
+                var currentY = 0f
+                var totalAbove = 0.0
+                for (i in activeListIndex - 1 downTo 0) {
+                    val item = mergedLyricsList[i]
+                    val below = mergedLyricsList[i + 1]
+                    val measured = itemHeights[i]?.toFloat()
+                    val height = measured ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
+                    val constraintHeight = measured ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
+                    val gap = if ((below as? LyricsListItem.Line)?.entry?.isBackground == true || below is LyricsListItem.Indicator) 0f else itemGapPx
+                    currentY -= (height + gap)
+                    totalAbove += (constraintHeight + gap).toDouble()
+                    map[i] = currentY
+                }
+                currentY = 0f
+                var totalBelow = 0.0
+                for (i in activeListIndex until mergedLyricsList.size - 1) {
+                    val currentItem = mergedLyricsList[i]
+                    val nextItem = mergedLyricsList[i + 1]
+                    val measured = itemHeights[i]?.toFloat()
+                    val height = measured ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
+                    val constraintHeight = measured ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
+                    val gap = if ((nextItem as? LyricsListItem.Line)?.entry?.isBackground == true || nextItem is LyricsListItem.Indicator) 0f else itemGapPx
+                    currentY += (height + gap)
+                    totalBelow += (constraintHeight + gap).toDouble()
+                    map[i + 1] = currentY
+                }
+                Triple(map, -totalBelow.toFloat(), maxOffsetTopPadPx + totalAbove.toFloat())
             }
-            currentY = 0f
-            for (i in activeListIndex until mergedLyricsList.size - 1) {
-                val currentItem = mergedLyricsList[i]
-                val nextItem = mergedLyricsList[i + 1]
-                val height = itemHeights[i]?.toFloat() ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
-                val nextNoGap = (nextItem as? LyricsListItem.Line)?.entry?.isBackground == true || nextItem is LyricsListItem.Indicator
-                currentY += (height + if (nextNoGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() })
-                map[i + 1] = currentY
-            }
-            map
         }
-
-        val minOffset = remember(itemHeights.toMap(), mergedLyricsList, activeListIndex, anchorY) {
-            if (mergedLyricsList.isEmpty() || activeListIndex == -1) return@remember 0f
-            val totalBelow = (activeListIndex until mergedLyricsList.size - 1).sumOf { i ->
-                val currentItem = mergedLyricsList[i]
-                val nextItem = mergedLyricsList[i + 1]
-                val height = itemHeights[i]?.toFloat() ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
-                val nextNoGap = (nextItem as? LyricsListItem.Line)?.entry?.isBackground == true || nextItem is LyricsListItem.Indicator
-                (height + if (nextNoGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() }).toDouble()
-            }.toFloat()
-            // The last line can reach the anchor but no further, so there's no empty space to scroll into.
-            -totalBelow
-        }
-
-        val maxOffset = remember(itemHeights.toMap(), mergedLyricsList, activeListIndex, maxHeightPx, anchorY) {
-            if (mergedLyricsList.isEmpty() || activeListIndex == -1) return@remember 0f
-            val totalAbove = (0 until activeListIndex).sumOf { i ->
-                val item = mergedLyricsList[i]
-                val below = mergedLyricsList[i + 1]
-                val height = itemHeights[i]?.toFloat() ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
-                val noGap = (below as? LyricsListItem.Line)?.entry?.isBackground == true || below is LyricsListItem.Indicator
-                (height + if (noGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() }).toDouble()
-            }.toFloat()
-            with(density) { 40.dp.toPx() } + totalAbove
-        }
+        val (positions, minOffset, maxOffset) = layoutMetrics
 
         // Clamp to real content bounds only. minOffset/maxOffset already use conservative height
         // fallbacks (constraintLineHeightPx) for items not yet measured; a large buffer here caused
@@ -579,14 +569,13 @@ fun ExperimentalLyrics(
             }
         }
 
-        LaunchedEffect(showLyrics, lyrics, mergedLyricsList.size) {
+        LaunchedEffect(showLyrics, listGeneration) {
             if (showLyrics && mergedLyricsList.isNotEmpty()) {
                 isInitialLayout = true
                 snapshotFlow { 
-                    val h = itemHeights.toMap()
                     val windowStart = (activeListIndex - 8).coerceAtLeast(0)
                     val windowEnd = (activeListIndex + 12).coerceAtMost(mergedLyricsList.size - 1)
-                    (windowStart..windowEnd).all { h.containsKey(it) } 
+                    (windowStart..windowEnd).all { itemHeights.containsKey(it) } 
                 }.first { it }
                 isInitialLayout = false
             }
@@ -595,15 +584,13 @@ fun ExperimentalLyrics(
         // When jumping significantly, we might want to reset isInitialLayout to prevent jumps
         LaunchedEffect(activeListIndex) {
             if (mergedLyricsList.isNotEmpty()) {
-                val h = itemHeights.toMap()
                 val windowStart = (activeListIndex - 3).coerceAtLeast(0)
                 val windowEnd = (activeListIndex + 3).coerceAtMost(mergedLyricsList.size - 1)
-                val needsMeasurement = (windowStart..windowEnd).any { !h.containsKey(it) }
+                val needsMeasurement = (windowStart..windowEnd).any { !itemHeights.containsKey(it) }
                 if (needsMeasurement) {
                     isInitialLayout = true
                     snapshotFlow { 
-                        val hh = itemHeights.toMap()
-                        (windowStart..windowEnd).all { hh.containsKey(it) } 
+                        (windowStart..windowEnd).all { itemHeights.containsKey(it) } 
                     }.first { it }
                     isInitialLayout = false
                 }
@@ -615,11 +602,16 @@ fun ExperimentalLyrics(
         // nothing moves. A spring then follows a target that creeps most of the way to the next line.
         val passiveDrift = remember { mutableFloatStateOf(0f) }
         val driftSpeed = remember { floatArrayOf(0f) }
+        LaunchedEffect(listGeneration) {
+            flingJob?.cancel()
+            passiveDrift.floatValue = 0f
+            driftSpeed[0] = 0f
+        }
         val seenAnchor = remember(mergedLyricsList) { intArrayOf(activeListIndex) }
         val seenPositions = remember(mergedLyricsList) { arrayOfNulls<Map<Int, Float>>(1) }
         if (seenAnchor[0] != activeListIndex) {
             // Seeks and a freshly opened view jump straight to their line instead of gliding there from the top.
-            if (isSynced && !reanchoring && activeListIndex - seenAnchor[0] in 1..2) {
+            if (isSynced && !reanchoring && activeListIndex - seenAnchor[0] in 1..3) {
                 passiveDrift.floatValue += seenPositions[0]?.get(activeListIndex) ?: 0f
             }
             seenAnchor[0] = activeListIndex
@@ -627,16 +619,8 @@ fun ExperimentalLyrics(
         SideEffect { seenPositions[0] = positions }
         val latestPositions by rememberUpdatedState(positions)
         val driftTarget =
-            remember(deferredCurrentLineIndex, lines, mergedLyricsList) {
-                val line = lines.getOrNull(deferredCurrentLineIndex)
-                val nextIndex = (deferredCurrentLineIndex + 1 until lines.size).firstOrNull { !lines[it].isBackground }
-                val nextListIndex =
-                    nextIndex?.let { next -> mergedLyricsList.indexOfFirst { it is LyricsListItem.Line && it.index == next } } ?: -1
-                if (line != null && nextIndex != null && nextListIndex != -1) {
-                    Triple(line.time, lines[nextIndex].time, nextListIndex)
-                } else {
-                    null
-                }
+            remember(activeListIndex, mergedLyricsList) {
+                resolveLyricsDriftTarget(mergedLyricsList, activeListIndex)
             }
         val latestDriftTarget by rememberUpdatedState(driftTarget)
         LaunchedEffect(isSynced) {
@@ -646,9 +630,11 @@ fun ExperimentalLyrics(
                 val now = withFrameNanos { it }
                 val seconds = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = now
-                // Holding the text still while the finger is on it.
+                // Suspend when user holds the list, or once settled while paused, instead of spinning every frame.
                 if (!isAutoScrollEnabled) {
                     driftSpeed[0] = 0f
+                    snapshotFlow { isAutoScrollEnabled }.first { it }
+                    last = withFrameNanos { it }
                     continue
                 }
                 val target = latestDriftTarget
@@ -662,6 +648,19 @@ fun ExperimentalLyrics(
                         0f
                     }
                 val offset = passiveDrift.floatValue
+                if (!isPlayerPlayingState.value && abs(wanted - offset) < 0.25f && abs(driftSpeed[0]) < 1f) {
+                    passiveDrift.floatValue = wanted
+                    driftSpeed[0] = 0f
+                    val settledPos = currentPositionState
+                    snapshotFlow {
+                        isPlayerPlayingState.value ||
+                            currentPositionState != settledPos ||
+                            latestDriftTarget != target ||
+                            abs(passiveDrift.floatValue - wanted) >= 0.25f
+                    }.first { it }
+                    last = withFrameNanos { it }
+                    continue
+                }
                 driftSpeed[0] +=
                     (LYRICS_DRIFT_SPRING * LYRICS_DRIFT_SPRING * (wanted - offset) - 2f * LYRICS_DRIFT_SPRING * driftSpeed[0]) * seconds
                 passiveDrift.floatValue = offset + driftSpeed[0] * seconds
@@ -673,8 +672,10 @@ fun ExperimentalLyrics(
         // lines and the scroll offset animate separately and the text whips back to the start.
         val reanchorTo = { lineIndex: Int ->
             flingJob?.cancel()
-            val listIdx = mergedLyricsList.indexOfFirst { it is LyricsListItem.Line && it.index == lineIndex }
-            if (listIdx != -1) userManualOffset += positions[listIdx] ?: 0f
+            if (mergedLyricsList.isNotEmpty()) {
+                val listIdx = resolveActiveLyricsListIndex(mergedLyricsList, lineIndex)
+                userManualOffset += positions[listIdx] ?: 0f
+            }
             deferredCurrentLineIndex = lineIndex
             scrollTargetIndex = lineIndex
             reanchoring = true
@@ -736,16 +737,20 @@ fun ExperimentalLyrics(
                         awaitPointerEventScope {
                             while (true) {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                if (isInitialLayout) continue
+                                if (layingOut) continue
                                 flingJob?.cancel()
                                 velocityTracker.resetTracking()
                                 isAutoScrollEnabled = false
                                 lastPreviewTime = System.currentTimeMillis()
                                 velocityTracker.addPosition(down.uptimeMillis, down.position)
                                 verticalDrag(down.id) { change ->
-                                    userManualOffset = (userManualOffset + change.positionChange().y).coerceIn(latestClampMin, latestClampMax)
+                                    val next = (userManualOffset + change.positionChange().y).coerceIn(latestClampMin, latestClampMax)
                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                    change.consume()
+                                    // at either end the drag goes on to the player (pull down to close, up for the queue)
+                                    if (next != userManualOffset) {
+                                        userManualOffset = next
+                                        change.consume()
+                                    }
                                 }
                                 val velocity = velocityTracker.calculateVelocity().y
                                 flingJob = scope.launch {
@@ -760,41 +765,47 @@ fun ExperimentalLyrics(
                     }
             ) {
                 val lyricsOffsetVal = (currentSong?.song?.lyricsOffset ?: 0).toLong()
-                val currentEffectivePosition = currentPositionState + lyricsOffsetVal
+                // the position changes every frame, so it is only read in draw blocks and derived states, never here
+                val effectivePosition = { currentPositionState + lyricsOffsetVal }
                 
                 if (isLyricsProviderShown) {
                     val targetProviderBase = anchorY + (positions[0] ?: 0f) - with(density) { 32.dp.toPx() }
-                    val animatedProviderBase by animateFloatAsState(
-                        targetValue = targetProviderBase,
-                        animationSpec = if (isInitialLayout || !isAutoScrollEnabled || reanchoring) snap()
-                        else {
-                            tween(750, 0, FastOutSlowInEasing)
-                        },
-                        label = "lyricsProviderOffset"
-                    )
+                    val animatedProviderBase =
+                        if (!isSynced) {
+                            animateFloatAsState(
+                                targetValue = targetProviderBase,
+                                animationSpec = if (isInitialLayout || !isAutoScrollEnabled || reanchoring) snap()
+                                else tween(750, 0, FastOutSlowInEasing),
+                                label = "lyricsProviderOffset",
+                            )
+                        } else {
+                            null
+                        }
                     Text(
                         text = stringResource(R.string.lyrics_from_provider, lyricsEntity.provider),
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth().offset { IntOffset(0, ((if (reanchoring || isSynced) targetProviderBase else animatedProviderBase) + userManualOffset + (if (isSynced) passiveDrift.floatValue else 0f)).roundToInt()) }.padding(horizontal = 24.dp, vertical = 4.dp)
+                        modifier = Modifier.fillMaxWidth().offset { IntOffset(0, ((if (reanchoring || isSynced) targetProviderBase else animatedProviderBase?.value ?: targetProviderBase) + userManualOffset + (if (isSynced) passiveDrift.floatValue else 0f)).roundToInt()) }.padding(horizontal = 24.dp, vertical = 4.dp)
                     )
                 }
 
                 mergedLyricsList.forEachIndexed { listIndex, listItem ->
-                    key(listItem) {
+                    // a new list gets fresh items, so every line measures itself again (an equal line kept its old height)
+                    key(listGeneration, listItem) {
                         val distance = abs(listIndex - activeListIndex)
                         val targetOffset = anchorY + positions.getOrDefault(listIndex, (listIndex - activeListIndex) * lineHeightPx)
                         val frozenOffset = remember { mutableFloatStateOf(targetOffset) }
-                        LaunchedEffect(isAutoScrollEnabled, targetOffset, isInitialLayout) {
-                            if (isAutoScrollEnabled || isInitialLayout) frozenOffset.floatValue = targetOffset
-                        }
-                        val animatedOffset by animateFloatAsState(
-                            targetValue = if (isAutoScrollEnabled) targetOffset else frozenOffset.floatValue,
-                            animationSpec = if (isInitialLayout || !isAutoScrollEnabled || reanchoring) snap() 
-                                            else {
-                                                tween(750, (distance * LYRICS_STAGGER_DELAY_PER_DISTANCE).coerceAtMost(LYRICS_STAGGER_DELAY_MAX_MS), FastOutSlowInEasing)
-                                            },
-                            label = "lyricStaggeredOffset_$listIndex"
-                        )
+                        if (isAutoScrollEnabled || isInitialLayout) frozenOffset.floatValue = targetOffset
+                        val animatedOffset =
+                            if (!isSynced) {
+                                animateFloatAsState(
+                                    targetValue = if (isAutoScrollEnabled) targetOffset else frozenOffset.floatValue,
+                                    animationSpec = if (isInitialLayout || !isAutoScrollEnabled || reanchoring) snap()
+                                    else tween(750, (distance * LYRICS_STAGGER_DELAY_PER_DISTANCE).coerceAtMost(LYRICS_STAGGER_DELAY_MAX_MS), FastOutSlowInEasing),
+                                    label = "lyricStaggeredOffset_$listIndex",
+                                )
+                            } else {
+                                null
+                            }
 
                         Box(
                             modifier = Modifier.fillMaxWidth().layout { m, c -> 
@@ -805,18 +816,19 @@ fun ExperimentalLyrics(
                                     when {
                                         reanchoring -> targetOffset
                                         isSynced -> if (isAutoScrollEnabled || isInitialLayout) targetOffset else frozenOffset.floatValue
-                                        else -> animatedOffset
+                                        else -> animatedOffset?.value ?: targetOffset
                                     }
                                 IntOffset(0, (base + userManualOffset + (if (isSynced) passiveDrift.floatValue else 0f)).roundToInt())
                             }
                         ) {
                             when (listItem) {
                                 is LyricsListItem.Indicator -> {
-                                    val visible =
-                                        isAutoScrollEnabled &&
-                                            currentEffectivePosition >= listItem.gapStartMs &&
-                                            currentEffectivePosition <= listItem.gapEndMs - 650L
-                                    IntervalIndicator(listItem.gapStartMs, listItem.gapEndMs - 650L, currentEffectivePosition, visible, expressiveAccent,
+                                    val visible by remember(listItem, lyricsOffsetVal) {
+                                        derivedStateOf {
+                                            isAutoScrollEnabled && effectivePosition() in listItem.gapStartMs..(listItem.gapEndMs - 650L)
+                                        }
+                                    }
+                                    IntervalIndicator(listItem.gapStartMs, listItem.gapEndMs - 650L, effectivePosition, visible, expressiveAccent,
                                         Modifier.fillMaxWidth().onSizeChanged { itemHeights[listIndex] = it.height }.padding(horizontal = 24.dp).wrapContentWidth(Alignment.CenterHorizontally))
                                 }
                                 is LyricsListItem.Line -> {
@@ -825,10 +837,10 @@ fun ExperimentalLyrics(
                                     val isActiveLine = activeLineIndices.contains(index)
                                     val pairedMainLineIndex = if (item.isBackground) (index - 1 downTo 0).firstOrNull { lines.getOrNull(it)?.isBackground == false } ?: -1 else -1
                                     
-                                    val isInGapWithMain = if (item.isBackground && pairedMainLineIndex != -1) {
-                                        val pairedMainLine = lines[pairedMainLineIndex]
-                                        currentEffectivePosition >= pairedMainLine.time && currentEffectivePosition <= item.time
-                                    } else false
+                                    val gapStart = if (item.isBackground && pairedMainLineIndex != -1) lines[pairedMainLineIndex].time else null
+                                    val isInGapWithMain by remember(gapStart, item.time, lyricsOffsetVal) {
+                                        derivedStateOf { gapStart != null && effectivePosition() in gapStart..item.time }
+                                    }
                                     
                                     // Once shown, an ad-lib stays until its line is a few lines back, by then off screen,
                                     // so it never leaves a hole or pulls the lines under it up mid-song.
@@ -841,7 +853,7 @@ fun ExperimentalLyrics(
                                         isSynced = isSynced,
                                         isActiveLine = isActiveLine,
                                         bgVisible = bgVisible, isSelected = selectedIndices.contains(index),
-                                        isSelectionModeActive = isSelectionModeActive, currentPositionState = currentPositionState,
+                                        isSelectionModeActive = isSelectionModeActive, position = { currentPositionState },
                                         lyricsOffset = (currentSong?.song?.lyricsOffset ?: 0).toLong(),
                                         playerConnection = playerConnection, lyricsTextSize = 36f, lyricsLineSpacing = 1.3f,
                                         expressiveAccent = expressiveAccent, lyricsTextPosition = lyricsTextPosition,

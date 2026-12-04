@@ -8,6 +8,8 @@ import com.metrolist.music.eq.data.ParametricEQ
 import com.metrolist.music.eq.data.ParametricEQBand
 import timber.log.Timber
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -17,10 +19,16 @@ import kotlin.math.pow
 class CustomEqualizerAudioProcessor : BaseAudioProcessor() {
     private var sampleRate = 0
     private var channelCount = 0
+    @Volatile
     private var equalizerEnabled = false
-    private var filters: List<BiquadFilter> = emptyList()
+    @Volatile
+    private var filters: Array<BiquadFilter> = emptyArray()
+    @Volatile
     private var preampGain = 1.0
     private var pendingProfile: ParametricEQ? = null
+
+    @Volatile
+    var bypassed = false
 
     @Synchronized
     fun applyProfile(parametricEQ: ParametricEQ) {
@@ -43,7 +51,7 @@ class CustomEqualizerAudioProcessor : BaseAudioProcessor() {
     @Synchronized
     fun disable() {
         equalizerEnabled = false
-        filters = emptyList()
+        filters = emptyArray()
         preampGain = 1.0
         pendingProfile = null
         Timber.tag(TAG).d("Equalizer disabled")
@@ -54,7 +62,7 @@ class CustomEqualizerAudioProcessor : BaseAudioProcessor() {
     private fun createFilters(bands: List<ParametricEQBand>) {
         filters =
             bands
-                .filter { it.enabled && it.frequency < sampleRate / 2.0 }
+                .filter { it.enabled && abs(it.gain) >= 0.01 && it.frequency < sampleRate / 2.0 }
                 .map { band ->
                     BiquadFilter(
                         sampleRate = sampleRate,
@@ -64,14 +72,16 @@ class CustomEqualizerAudioProcessor : BaseAudioProcessor() {
                         filterType = band.filterType,
                     )
                 }
+                .toTypedArray()
 
         Timber.tag(TAG)
             .d("Created ${filters.size} biquad filters from ${bands.size} bands (PK/LSC/HSC)")
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        // Pass through 24-bit/32-bit/float lossless or multichannel audio untouched instead of failing the sink.
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount > 2) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+            return AudioProcessor.AudioFormat.NOT_SET
         }
 
         sampleRate = inputAudioFormat.sampleRate
@@ -95,52 +105,48 @@ class CustomEqualizerAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
 
+        val activeFilters = filters
+        val gain = preampGain
         val output = replaceOutputBuffer(inputBuffer.remaining())
-        if (!equalizerEnabled || filters.isEmpty()) {
+        if (bypassed || !equalizerEnabled || (activeFilters.isEmpty() && abs(gain - 1.0) < 1e-4)) {
             output.put(inputBuffer)
         } else {
-            processAudioBuffer(inputBuffer, output)
+            processAudioBuffer(inputBuffer, output, activeFilters, gain)
         }
         output.flip()
     }
 
-    private fun processAudioBuffer(input: ByteBuffer, output: ByteBuffer) {
-        repeat(input.remaining() / 2 / channelCount) {
-            when (channelCount) {
-                1 -> {
-                    var processed = input.getShort().toDouble() / 32768.0
-                    filters.forEach { processed = it.processSample(processed) }
-                    processed *= preampGain
-                    output.putShort(
-                        (processed * 32768.0)
-                            .coerceIn(-32768.0, 32767.0)
-                            .toInt()
-                            .toShort(),
-                    )
+    private fun processAudioBuffer(
+        input: ByteBuffer,
+        output: ByteBuffer,
+        activeFilters: Array<BiquadFilter>,
+        gain: Double,
+    ) {
+        input.order(ByteOrder.LITTLE_ENDIAN)
+        output.order(ByteOrder.LITTLE_ENDIAN)
+        val filterCount = activeFilters.size
+        val scaleOut = gain * 32768.0
+        val inv32768 = 1.0 / 32768.0
+        val frames = input.remaining() / (2 * channelCount)
+        if (channelCount == 2) {
+            for (f in 0 until frames) {
+                var left = input.getShort().toDouble() * inv32768
+                var right = input.getShort().toDouble() * inv32768
+                for (i in 0 until filterCount) {
+                    val filter = activeFilters[i]
+                    left = filter.processLeft(left)
+                    right = filter.processRight(right)
                 }
-
-                2 -> {
-                    var left = input.getShort().toDouble() / 32768.0
-                    var right = input.getShort().toDouble() / 32768.0
-                    filters.forEach { filter ->
-                        filter.processStereo(left, right).let {
-                            left = it.first
-                            right = it.second
-                        }
-                    }
-                    output.putShort(
-                        (left * preampGain * 32768.0)
-                            .coerceIn(-32768.0, 32767.0)
-                            .toInt()
-                            .toShort(),
-                    )
-                    output.putShort(
-                        (right * preampGain * 32768.0)
-                            .coerceIn(-32768.0, 32767.0)
-                            .toInt()
-                            .toShort(),
-                    )
+                output.putShort((left * scaleOut).coerceIn(-32768.0, 32767.0).toInt().toShort())
+                output.putShort((right * scaleOut).coerceIn(-32768.0, 32767.0).toInt().toShort())
+            }
+        } else if (channelCount == 1) {
+            for (f in 0 until frames) {
+                var processed = input.getShort().toDouble() * inv32768
+                for (i in 0 until filterCount) {
+                    processed = activeFilters[i].processSample(processed)
                 }
+                output.putShort((processed * scaleOut).coerceIn(-32768.0, 32767.0).toInt().toShort())
             }
         }
     }

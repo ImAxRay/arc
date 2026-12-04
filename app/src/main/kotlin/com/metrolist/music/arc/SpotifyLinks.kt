@@ -1,9 +1,8 @@
 package com.metrolist.music.arc
 
-import android.net.Uri
+import com.metrolist.music.utils.ArcHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -23,10 +22,10 @@ object SpotifyLinks {
 
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
     private const val DESKTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-    private val http by lazy { OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build() }
+    private val http by lazy { ArcHttp.newBuilder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build() }
     private val linkInText = Regex("https?://(?:open\\.spotify\\.com|spotify\\.link|spotify\\.app\\.link)/\\S+")
 
-    fun isSpotify(uri: Uri?) = uri?.host?.let { it == "open.spotify.com" || it == "spotify.link" || it == "spotify.app.link" } == true
+    fun isSpotify(host: String?) = host == "open.spotify.com" || host == "spotify.link" || host == "spotify.app.link"
 
     /** The Spotify address inside shared text like "Listen to Hype Boy on Spotify https://open.spotify.com/...". */
     fun findIn(text: String?): String? = text?.let { linkInText.find(it)?.value }
@@ -84,23 +83,6 @@ object SpotifyLinks {
             Track(name, artists, (t.optLong("duration") / 1000).toInt().takeIf { it > 0 } ?: -1)
         }
     }.getOrDefault(emptyList())
-
-    private fun fold(text: String) =
-        java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .replace(Regex("\\s*[(\\[][^)\\]]*[)\\]]"), "")
-            .substringBefore(" - ")
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .trim()
-
-    /** Whether a YouTube Music result is the song or album the link named: the same title and, if known, artist. */
-    fun matches(found: Found, title: String, artists: List<String>): Boolean {
-        val want = fold(found.title)
-        val got = fold(title)
-        if (want.isEmpty() || (got != want && !got.startsWith("$want ") && !want.startsWith("$got "))) return false
-        val artist = found.artist?.let(::fold)?.takeIf { it.isNotEmpty() } ?: return true
-        return artists.map(::fold).any { it == artist || it.contains(artist) || artist.contains(it) && it.length > 2 }
-    }
 
     private fun unescapeJson(text: String) =
         runCatching { org.json.JSONObject("{\"v\":\"$text\"}").getString("v") }.getOrDefault(text)

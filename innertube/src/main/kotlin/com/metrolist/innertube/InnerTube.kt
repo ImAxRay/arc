@@ -47,7 +47,9 @@ class InnerTube(
 ) {
     private var configuredProxy: Proxy? = null
     private var configuredProxyAuth: String? = null
+    @Volatile
     private var httpClient = client ?: createClient()
+    @Volatile
     private var innerTubeX = InnerTubeX(httpClient)
     private var transportGeneration = 0L
 
@@ -167,7 +169,6 @@ class InnerTube(
                     writeTimeout(60, TimeUnit.SECONDS)
                     protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
                     retryOnConnectionFailure(true)
-                    cache(okhttp3.Cache(File(System.getProperty("java.io.tmpdir"), "http_cache"), 50L * 1024L * 1024L))
                     configuredProxy?.let(::proxy)
                     configuredProxyAuth?.let { auth ->
                         proxyAuthenticator { _, response ->
@@ -443,6 +444,35 @@ class InnerTube(
                 ?.videoPrimaryInfoRenderer
                 ?.dateText
                 ?.simpleText
+        }
+
+    /** Lightweight author lookup using only YouTube `next(WEB)`, without hitting ReturnYouTubeDislike. */
+    suspend fun getVideoAuthor(videoId: String): Result<Pair<String, String?>> =
+        runCatching {
+            val response =
+                next(
+                    client = YouTubeClient.WEB,
+                    videoId = videoId,
+                    playlistId = null,
+                    playlistSetVideoId = null,
+                    index = null,
+                    params = null,
+                    continuation = null,
+                ).body<NextResponse>()
+
+            val owner =
+                response.contents.twoColumnWatchNextResults
+                    ?.results
+                    ?.results
+                    ?.content
+                    ?.find { it?.videoSecondaryInfoRenderer != null }
+                    ?.videoSecondaryInfoRenderer
+                    ?.owner
+                    ?.videoOwnerRenderer
+
+            val author = owner?.title?.runs?.firstOrNull()?.text ?: error("No author in next response")
+            val authorId = owner.navigationEndpoint?.browseEndpoint?.browseId
+            author to authorId
         }
 
     suspend fun getMediaInfo(videoId: String): Result<MediaInfo> =

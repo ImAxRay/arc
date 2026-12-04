@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.constants.EnableHighRefreshRateKey
 import androidx.datastore.preferences.core.edit
 import com.metrolist.music.R
@@ -67,8 +67,8 @@ internal val VisualMode.desc get() = when (this) {
 fun VisualModeControl() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val mode by Visuals.mode.collectAsState()
-    val phoneSaver by Visuals.phoneSaver.collectAsState()
+    val mode by Visuals.mode.collectAsStateWithLifecycle()
+    val phoneSaver by Visuals.phoneSaver.collectAsStateWithLifecycle()
     Material3SettingsGroup(
         title = stringResource(R.string.arc_visual_mode),
         icon = R.drawable.contrast,
@@ -143,6 +143,7 @@ private val HomeBackground.cpu get() = when (this) {
     HomeBackground.FIELD -> 24
     HomeBackground.WAVES -> 21
     HomeBackground.BLADES -> 15
+    HomeBackground.LIGHTS -> 11
     HomeBackground.OFF -> 0
 }
 
@@ -173,6 +174,7 @@ fun VisualEffects(picking: Boolean, onPicking: (Boolean) -> Unit) {
             when (it) {
                 HomeBackground.FIELD -> R.string.arc_home_background_field
                 HomeBackground.BLADES -> R.string.arc_home_background_blades
+                HomeBackground.LIGHTS -> R.string.arc_home_background_lights
                 HomeBackground.WAVES -> R.string.arc_home_background_waves
                 HomeBackground.OFF -> R.string.arc_home_background_off
             },

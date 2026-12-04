@@ -10,13 +10,13 @@ import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.ArtistEntity
 import com.metrolist.music.db.entities.SongArtistMap
 import com.metrolist.music.db.entities.SongEntity
+import com.metrolist.music.utils.ArcHttp
 import com.metrolist.music.utils.dataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import timber.log.Timber
@@ -44,7 +44,7 @@ object UntitledMusic {
     private val LastSyncKey = longPreferencesKey("arcUntitledLastSync")
     private const val SYNC_COOLDOWN_MS = 5 * 60_000L
 
-    private val http by lazy { OkHttpClient.Builder().readTimeout(20, TimeUnit.SECONDS).followRedirects(false).build() }
+    private val http by lazy { ArcHttp.newBuilder().readTimeout(20, TimeUnit.SECONDS).followRedirects(false).build() }
 
     /** Where each synced track's transcoded file lives in Untitled's storage, by library id. */
     private val paths = HashMap<String, String>()
@@ -95,7 +95,7 @@ object UntitledMusic {
         http.newCall(request).execute().use { response ->
             // the site renews the session in cookies it sends back; keep them, or the next call is signed out
             val renewed = response.headers("Set-Cookie")
-            if (renewed.isNotEmpty()) context.dataStore.edit { it[CookieKey] = mergeCookies(cookie, renewed) }
+            if (renewed.isNotEmpty()) context.dataStore.edit { it[CookieKey] = mergeCookies(it[CookieKey] ?: cookie, renewed) }
             if (response.code in 300..399 || response.code == 401) error("Untitled signed you out, sign in again")
             if (!response.isSuccessful) error("Untitled answered ${response.code}")
             JSONObject(response.body.string())

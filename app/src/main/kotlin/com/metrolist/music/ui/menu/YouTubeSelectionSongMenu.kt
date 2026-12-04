@@ -65,6 +65,23 @@ fun YouTubeSelectionSongMenu(
     val coroutineScope = rememberCoroutineScope()
     val syncUtils = LocalSyncUtils.current
 
+    var showSetArtistDialog by remember { mutableStateOf(false) }
+    if (showSetArtistDialog) {
+        val sharedArtist =
+            songSelection.map { s -> s.artists.joinToString(", ") { it.name } }.distinct().singleOrNull().orEmpty()
+        com.metrolist.music.arc.SetArtistDialog(
+            songIds = songSelection.map { it.id },
+            initial = sharedArtist,
+            prepare = { songSelection.forEach { insert(it.toMediaMetadata()) } },
+            onDismiss = { showSetArtistDialog = false },
+            onDone = {
+                showSetArtistDialog = false
+                onDismiss()
+                clearAction()
+            },
+        )
+    }
+
     var showChoosePlaylistDialog by rememberSaveable {
         mutableStateOf(false)
     }
@@ -274,6 +291,12 @@ fun YouTubeSelectionSongMenu(
                         null
                     },
                     Material3MenuItemData(
+                        icon = { Icon(painterResource(R.drawable.person), null) },
+                        title = { Text(stringResource(R.string.arc_set_artist)) },
+                        description = { Text(stringResource(R.string.arc_set_artist_desc)) },
+                        onClick = { showSetArtistDialog = true },
+                    ),
+                    Material3MenuItemData(
                         icon = { Icon(painterResource(R.drawable.playlist_add), null) },
                         title = { Text(stringResource(R.string.add_to_playlist)) },
                         onClick = {
@@ -384,56 +407,60 @@ fun YouTubeSelectionSongMenu(
                             )
                         }
                     },
-                    Material3MenuItemData(
-                        title = {
-                            Text(
-                                text =
-                                    stringResource(
-                                        if (allLiked) R.string.dislike_all else R.string.like_all,
-                                    ),
-                            )
-                        },
-                        icon = {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (allLiked) R.drawable.favorite else R.drawable.favorite_border,
-                                    ),
-                                contentDescription = null,
-                            )
-                        },
-                        onClick = {
-                            database.transaction {
-                                songSelection.forEach { song ->
-                                    val metadata = song.toMediaMetadata()
-                                    if ((!allLiked && !metadata.liked) || allLiked) {
-                                        // Insert the song first if it doesn't exist
-                                        insert(metadata)
-                                        // Create SongEntity with toggled like status
-                                        val songEntity =
-                                            com.metrolist.music.db.entities.SongEntity(
-                                                id = metadata.id,
-                                                title = metadata.title,
-                                                duration = metadata.duration,
-                                                thumbnailUrl = metadata.thumbnailUrl,
-                                                albumId = metadata.album?.id,
-                                                albumName = metadata.album?.title,
-                                                liked = !metadata.liked,
-                                                totalPlayTime = 0,
-                                                inLibrary = metadata.inLibrary,
-                                                isLocal = false,
-                                                libraryAddToken = metadata.libraryAddToken,
-                                                libraryRemoveToken = metadata.libraryRemoveToken,
-                                            )
-                                        update(songEntity)
-                                        syncUtils.likeSong(songEntity)
+                    if (!compact) {
+                        Material3MenuItemData(
+                            title = {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            if (allLiked) R.string.dislike_all else R.string.like_all,
+                                        ),
+                                )
+                            },
+                            icon = {
+                                Icon(
+                                    painter =
+                                        painterResource(
+                                            if (allLiked) R.drawable.favorite else R.drawable.favorite_border,
+                                        ),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                database.transaction {
+                                    songSelection.forEach { song ->
+                                        val metadata = song.toMediaMetadata()
+                                        if ((!allLiked && !metadata.liked) || allLiked) {
+                                            // Insert the song first if it doesn't exist
+                                            insert(metadata)
+                                            // Create SongEntity with toggled like status
+                                            val songEntity =
+                                                com.metrolist.music.db.entities.SongEntity(
+                                                    id = metadata.id,
+                                                    title = metadata.title,
+                                                    duration = metadata.duration,
+                                                    thumbnailUrl = metadata.thumbnailUrl,
+                                                    albumId = metadata.album?.id,
+                                                    albumName = metadata.album?.title,
+                                                    liked = !metadata.liked,
+                                                    totalPlayTime = 0,
+                                                    inLibrary = metadata.inLibrary,
+                                                    isLocal = false,
+                                                    libraryAddToken = metadata.libraryAddToken,
+                                                    libraryRemoveToken = metadata.libraryRemoveToken,
+                                                )
+                                            update(songEntity)
+                                            syncUtils.likeSong(songEntity)
+                                        }
                                     }
                                 }
-                            }
-                            clearAction()
-                            onDismiss()
-                        },
-                    ),
+                                clearAction()
+                                onDismiss()
+                            },
+                        )
+                    } else {
+                        null
+                    },
                 ),
             )
         }

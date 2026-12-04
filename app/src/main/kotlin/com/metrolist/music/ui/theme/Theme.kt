@@ -68,7 +68,7 @@ fun MetrolistTheme(
     }
 
     // Use standard MaterialTheme instead of MaterialExpressiveTheme
-    MaterialTheme(colorScheme = colorScheme.animated()) {
+    MaterialTheme(colorScheme = colorScheme.animated(fade = !com.metrolist.music.arc.ArcLineSignals.playerExpanded)) {
         CompositionLocalProvider(LocalThemeColor provides themeColor, content = content)
     }
 }

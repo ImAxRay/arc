@@ -82,9 +82,9 @@ fun SelectionSongMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val downloadUtil = LocalDownloadUtil.current
+    val syncUtils = LocalSyncUtils.current
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
-    val syncUtils = LocalSyncUtils.current
     val deletedNSongsTemplate = stringResource(R.string.deleted_n_songs)
     val listenTogetherManager = com.metrolist.music.LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && listenTogetherManager.isHost == false
@@ -131,8 +131,11 @@ fun SelectionSongMenu(
 
     var showSetArtistDialog by remember { mutableStateOf(false) }
     if (showSetArtistDialog) {
+        val sharedArtist =
+            songSelection.map { s -> s.orderedArtists.joinToString(", ") { it.name } }.distinct().singleOrNull().orEmpty()
         com.metrolist.music.arc.SetArtistDialog(
             songIds = songSelection.map { it.id },
+            initial = sharedArtist,
             onDismiss = { showSetArtistDialog = false },
             onDone = {
                 showSetArtistDialog = false
@@ -689,6 +692,7 @@ fun SelectionMediaMetadataMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val downloadUtil = LocalDownloadUtil.current
+    val syncUtils = LocalSyncUtils.current
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = com.metrolist.music.LocalListenTogetherManager.current
@@ -696,6 +700,23 @@ fun SelectionMediaMetadataMenu(
 
     val allLiked by remember(songSelection) {
         mutableStateOf(songSelection.isNotEmpty() && songSelection.all { it.liked })
+    }
+
+    var showSetArtistDialog by remember { mutableStateOf(false) }
+    if (showSetArtistDialog) {
+        val sharedArtist =
+            songSelection.map { s -> s.artists.joinToString(", ") { it.name } }.distinct().singleOrNull().orEmpty()
+        com.metrolist.music.arc.SetArtistDialog(
+            songIds = songSelection.map { it.id },
+            initial = sharedArtist,
+            prepare = { songSelection.forEach { insert(it) } },
+            onDismiss = { showSetArtistDialog = false },
+            onDone = {
+                showSetArtistDialog = false
+                onDismiss()
+                clearAction()
+            },
+        )
     }
 
     var showChoosePlaylistDialog by rememberSaveable {
@@ -887,6 +908,19 @@ fun SelectionMediaMetadataMenu(
                         }
                         add(
                             Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.arc_set_artist)) },
+                                description = { Text(text = stringResource(R.string.arc_set_artist_desc)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.person),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = { showSetArtistDialog = true },
+                            ),
+                        )
+                        add(
+                            Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.add_to_playlist)) },
                                 icon = {
                                     Icon(
@@ -929,11 +963,15 @@ fun SelectionMediaMetadataMenu(
                                     database.query {
                                         if (allLiked) {
                                             songSelection.forEach { song ->
-                                                update(song.toSongEntity().toggleLike())
+                                                val updated = song.toSongEntity().toggleLike()
+                                                update(updated)
+                                                syncUtils.likeSong(updated)
                                             }
                                         } else {
                                             songSelection.filter { !it.liked }.forEach { song ->
-                                                update(song.toSongEntity().toggleLike())
+                                                val updated = song.toSongEntity().toggleLike()
+                                                update(updated)
+                                                syncUtils.likeSong(updated)
                                             }
                                         }
                                     }

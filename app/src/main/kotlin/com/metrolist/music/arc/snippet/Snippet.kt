@@ -16,8 +16,13 @@ import com.metrolist.music.arc.vinyl.VinylAudioBuffer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -63,11 +68,12 @@ object Snippet {
     /** The list of kept snippets is open; it stays behind the editor while one of them is being edited. */
     val listOpen = MutableStateFlow(false)
 
+    private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var song: SongCapture? = null
     private var mic: AudioRecord? = null
     private var micThread: Thread? = null
     private var voice = ShortArray(0)
-    @Volatile private var voiceLength = 0
+    private var voiceLength = AtomicInteger(0)
     private var voiceRate = 0
     private var meta: Triple<String, String, String?> = Triple("", "", null)
     private var bluetooth = false
@@ -133,14 +139,21 @@ object Snippet {
         val source = if (Build.VERSION.SDK_INT >= 29) MediaRecorder.AudioSource.VOICE_PERFORMANCE else MediaRecorder.AudioSource.MIC
         val record = runCatching {
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 5 * 2))
-                .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+            val created = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 5 * 2))
+            if (created.state == AudioRecord.STATE_INITIALIZED) {
+                created
+            } else {
+                created.release()
+                null
+            }
         }.onFailure { Timber.tag(TAG).w(it, "microphone") }.getOrNull() ?: return false
         audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
             ?.let(record::setPreferredDevice)
 
-        voice = ShortArray(rate * (MAX_SECONDS + 1))
-        voiceLength = 0
+        val voiceBuf = ShortArray(rate * (MAX_SECONDS + 1))
+        val voiceCount = AtomicInteger(0)
+        voice = voiceBuf
+        voiceLength = voiceCount
         voiceRate = rate
         meta = Triple(title, artist, cover)
         song = capture
@@ -153,15 +166,17 @@ object Snippet {
             val chunk = ShortArray(rate / 50)
             while (recording.value != null) {
                 val read = record.read(chunk, 0, chunk.size)
-                if (read <= 0) continue
-                val room = voice.size - voiceLength
+                if (read < 0) break
+                if (read == 0) continue
+                val writtenFrames = voiceCount.get()
+                val room = voiceBuf.size - writtenFrames
                 if (room <= 0) {
                     Handler(Looper.getMainLooper()).post { stop("time limit") }
                     break
                 }
                 val n = minOf(read, room)
-                System.arraycopy(chunk, 0, voice, voiceLength, n)
-                voiceLength += n
+                System.arraycopy(chunk, 0, voiceBuf, writtenFrames, n)
+                voiceCount.addAndGet(n)
             }
         }
         player.addListener(stopWhenPaused)
@@ -181,35 +196,49 @@ object Snippet {
         VinylAudioBuffer.capture = null
         player?.removeListener(stopWhenPaused)
         player = null
-        micThread?.takeIf { it !== Thread.currentThread() }?.join(500)
-        micThread = null
-        mic?.let { runCatching { it.stop() }; it.release() }
+        val activeMic = mic
         mic = null
-        val capture = song ?: return
+        val activeThread = micThread
+        micThread = null
+        val capture = song
         song = null
-        // the last stretch of captured song hadn't reached the ears yet when the user stopped
-        val heard = (capture.frames - capture.lead).coerceAtLeast(0)
-        val voiceFrames = voiceLength
-        if (heard < capture.rate / 2 || voiceFrames < voiceRate / 2) return
-        val length = maxOf(heard, (voiceFrames.toLong() * capture.rate / voiceRate).toInt())
-        val songOut = ShortArray(length * 2)
-        System.arraycopy(capture.samples, 0, songOut, 0, heard * 2)
-        val songRms = rms(songOut, 2)
-        val voiceRms = rms(voice, 1, voiceFrames)
-        val level = if (voiceRms > 0) (songRms / voiceRms).toFloat().coerceIn(1f, 64f) else 1f
-        Timber.tag(TAG).i("take: song ${heard * 1000L / capture.rate} ms rms $songRms, voice ${voiceFrames * 1000L / voiceRate} ms rms $voiceRms, level $level, bluetooth $bluetooth")
-        take.value = Take(
-            song = songOut,
-            rate = capture.rate,
-            voice = voice.copyOf(voiceFrames),
-            voiceRate = voiceRate,
-            title = meta.first,
-            artist = meta.second,
-            cover = meta.third,
-            bluetooth = bluetooth,
-            voiceLevel = level,
-        )
+        val voiceBuf = voice
         voice = ShortArray(0)
+        val voiceCount = voiceLength
+        val vRate = voiceRate
+        val metaSnap = meta
+        val bt = bluetooth
+
+        // Stop AudioRecord first so any blocking read() wakes immediately, then finish joining and
+        // computing RMS off the Main thread.
+        workScope.launch {
+            activeMic?.let { runCatching { it.stop() } }
+            activeThread?.takeIf { it !== Thread.currentThread() }?.join(500)
+            activeMic?.let { runCatching { it.release() } }
+            if (capture == null) return@launch
+            // the last stretch of captured song hadn't reached the ears yet when the user stopped
+            val heard = (capture.frames - capture.lead).coerceAtLeast(0)
+            val voiceFrames = voiceCount.get()
+            if (heard < capture.rate / 2 || voiceFrames < vRate / 2) return@launch
+            val length = maxOf(heard, (voiceFrames.toLong() * capture.rate / vRate).toInt())
+            val songOut = ShortArray(length * 2)
+            System.arraycopy(capture.samples, 0, songOut, 0, heard * 2)
+            val songRms = rms(songOut, 2)
+            val voiceRms = rms(voiceBuf, 1, voiceFrames)
+            val level = if (voiceRms > 0) (songRms / voiceRms).toFloat().coerceIn(1f, 64f) else 1f
+            Timber.tag(TAG).i("take: song ${heard * 1000L / capture.rate} ms rms $songRms, voice ${voiceFrames * 1000L / vRate} ms rms $voiceRms, level $level, bluetooth $bt")
+            take.value = Take(
+                song = songOut,
+                rate = capture.rate,
+                voice = voiceBuf.copyOf(voiceFrames),
+                voiceRate = vRate,
+                title = metaSnap.first,
+                artist = metaSnap.second,
+                cover = metaSnap.third,
+                bluetooth = bt,
+                voiceLevel = level,
+            )
+        }
     }
 
     /** Loudness of the louder half of the audio, so pauses between phrases don't count. */

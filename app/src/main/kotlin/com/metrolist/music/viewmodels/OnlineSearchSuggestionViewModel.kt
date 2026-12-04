@@ -23,7 +23,7 @@ import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.SearchHistory
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
+import kotlinx.coroutines.flow.first
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -76,8 +76,9 @@ class OnlineSearchSuggestionViewModel
                                     }
                             } else {
                                 val result = YouTube.searchSuggestions(query).getOrNull()
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false) || !context.dataStore.get(com.metrolist.music.arc.ArcSearchVideosKey, false)
+                                val prefs = context.dataStore.data.first()
+                                val hideExplicit = prefs[HideExplicitKey] ?: false
+                                val hideVideoSongs = (prefs[HideVideoSongsKey] ?: false) || !(prefs[com.metrolist.music.arc.ArcSearchVideosKey] ?: false)
 
                                 database
                                     .searchHistory(query)

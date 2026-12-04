@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.MediaInfo
 import com.metrolist.music.LocalArtistNameAliases
@@ -83,7 +83,7 @@ fun ShowMediaInfo(videoId: String) {
     var currentFormat by remember { mutableStateOf<FormatEntity?>(null) }
 
     val playerConnection = LocalPlayerConnection.current
-    val currentStreamClient by playerConnection?.currentStreamClient?.collectAsState() ?: remember { mutableStateOf(null) }
+    val currentStreamClient by playerConnection?.currentStreamClient?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val context = LocalContext.current
     val artistNameAliases = LocalArtistNameAliases.current
 
@@ -138,13 +138,13 @@ fun ShowMediaInfo(videoId: String) {
                     val baseIconsList = listOf(
                         R.drawable.music_note,
                         R.drawable.person,
-                        R.drawable.media3_icon_bookmark_filled,
+                        androidx.media3.session.R.drawable.media3_icon_bookmark_filled,
                     )
 
                     val iconsList = listOf(
-                        R.drawable.media3_icon_feed,
-                        R.drawable.media3_icon_thumb_up_unfilled,
-                        R.drawable.media3_icon_thumb_down_unfilled,
+                        androidx.media3.session.R.drawable.media3_icon_feed,
+                        androidx.media3.session.R.drawable.media3_icon_thumb_up_unfilled,
+                        androidx.media3.session.R.drawable.media3_icon_thumb_down_unfilled,
                         R.drawable.key,
                         R.drawable.play,
                         R.drawable.info,

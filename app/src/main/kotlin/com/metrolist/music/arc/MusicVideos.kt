@@ -23,13 +23,13 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.metrolist.innertube.YouTube
 import com.metrolist.music.R
 import com.metrolist.music.models.MediaMetadata
+import com.metrolist.music.utils.ArcHttp
 import com.metrolist.music.utils.InnerTubeXPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 val ArcMusicVideosKey = booleanPreferencesKey("arcMusicVideos")
@@ -66,7 +66,7 @@ object MusicVideos {
     private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
 
     private val http by lazy {
-        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+        ArcHttp.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     }
 
     private class Known(val formats: InnerTubeXPlayer.VideoFormats, val until: Long)
@@ -93,16 +93,20 @@ object MusicVideos {
         val job = synchronized(asking) {
             asking.getOrPut(videoId) {
                 scope.async {
-                    val found = InnerTubeXPlayer.videoFormats(videoId)
-                    synchronized(known) {
-                        if (found != null) {
-                            known[videoId] = Known(found, System.currentTimeMillis() + found.expiresInSeconds * 900L)
-                        } else {
-                            missed[videoId] = System.currentTimeMillis() + 60_000
+                    // always clear asking, so a failed or cancelled lookup can be retried
+                    try {
+                        val found = InnerTubeXPlayer.videoFormats(videoId)
+                        synchronized(known) {
+                            if (found != null) {
+                                known[videoId] = Known(found, System.currentTimeMillis() + found.expiresInSeconds * 900L)
+                            } else {
+                                missed[videoId] = System.currentTimeMillis() + 60_000
+                            }
                         }
+                        found
+                    } finally {
+                        synchronized(asking) { asking.remove(videoId) }
                     }
-                    synchronized(asking) { asking.remove(videoId) }
-                    found
                 }
             }
         }

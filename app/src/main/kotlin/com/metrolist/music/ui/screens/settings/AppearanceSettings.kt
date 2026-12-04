@@ -6,28 +6,18 @@
 package com.metrolist.music.ui.screens.settings
 
 import com.metrolist.music.arc.arcScroll
-import android.os.Build
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -36,21 +26,17 @@ import androidx.compose.material3.TextButton
 import com.metrolist.music.arc.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.metrolist.music.LocalPlayerAwareWindowInsets
@@ -66,71 +52,33 @@ import com.metrolist.music.arc.VisualModeControl
 import com.metrolist.music.arc.rememberVisualsStill
 import com.metrolist.music.arc.SearchMicKey
 import com.metrolist.music.arc.resetHints
+import androidx.datastore.preferences.core.edit
+import com.metrolist.music.constants.ArcWidgetSmallProgressKey
+import com.metrolist.music.constants.ArcWidgetStyle
+import com.metrolist.music.constants.ArcWidgetStyleKey
 import com.metrolist.music.constants.ChipSortTypeKey
-import com.metrolist.music.constants.CropAlbumArtKey
 import com.metrolist.music.constants.DefaultOpenTabKey
 import com.metrolist.music.constants.DensityScale
 import com.metrolist.music.constants.DensityScaleKey
 import com.metrolist.music.constants.DynamicThemeKey
 import com.metrolist.music.constants.EnableDynamicIconKey
-import com.metrolist.music.constants.EnableLandscapeScalingKey
-import com.metrolist.music.constants.ExperimentalLyricsKey
-import com.metrolist.music.constants.ForceBottomNavBarKey
-import com.metrolist.music.constants.GridItemSize
-import com.metrolist.music.constants.GridItemsSizeKey
-import com.metrolist.music.constants.HidePlayerThumbnailKey
-import com.metrolist.music.constants.HideStatusBarOnFullscreenKey
 import com.metrolist.music.constants.LibraryFilter
 import com.metrolist.music.constants.ListenTogetherInTopBarKey
-import com.metrolist.music.constants.LyricsAnimationStyle
-import com.metrolist.music.constants.LyricsAnimationStyleKey
-import com.metrolist.music.constants.LyricsClickKey
-import com.metrolist.music.constants.LyricsGlowEffectKey
-import com.metrolist.music.constants.LyricsLineSpacingKey
-import com.metrolist.music.constants.LyricsScrollKey
-import com.metrolist.music.constants.LyricsTextPositionKey
-import com.metrolist.music.constants.LyricsTextSizeKey
-import com.metrolist.music.constants.MiniPlayerBackgroundStyle
-import com.metrolist.music.constants.MiniPlayerBackgroundStyleKey
-import com.metrolist.music.constants.PlayerBackgroundStyle
-import com.metrolist.music.constants.PlayerBackgroundStyleKey
-import com.metrolist.music.constants.PlayerButtonsStyle
-import com.metrolist.music.constants.PlayerButtonsStyleKey
-import com.metrolist.music.constants.PureBlackMiniPlayerKey
-import com.metrolist.music.constants.RespectAgentPositioningKey
 import com.metrolist.music.constants.SelectedThemeColorKey
-import com.metrolist.music.constants.ShowCachedPlaylistKey
-import com.metrolist.music.constants.ShowDownloadedPlaylistKey
-import com.metrolist.music.constants.ShowLikedPlaylistKey
-import com.metrolist.music.constants.ShowTopPlaylistKey
-import com.metrolist.music.constants.ShowUploadedPlaylistKey
-import com.metrolist.music.constants.SliderStyle
-import com.metrolist.music.constants.SliderStyleKey
-import com.metrolist.music.constants.SlimNavBarKey
-import com.metrolist.music.constants.SquigglySliderKey
-import com.metrolist.music.constants.SwipeSensitivityKey
-import com.metrolist.music.constants.SwipeThumbnailKey
-import com.metrolist.music.constants.SwipeToRemoveSongKey
-import com.metrolist.music.constants.SwipeToSongKey
-import com.metrolist.music.constants.UseNewMiniPlayerDesignKey
-import com.metrolist.music.constants.UseNewPlayerDesignKey
 import com.metrolist.music.ui.component.DefaultDialog
 import com.metrolist.music.ui.component.EnumDialog
 import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
-import com.metrolist.music.ui.component.PlayerSliderTrack
-import com.metrolist.music.ui.component.SquigglySlider
-import com.metrolist.music.ui.component.WavySlider
 import com.metrolist.music.ui.theme.DefaultThemeColor
-import com.metrolist.music.ui.theme.PlayerSliderColors
 import com.metrolist.music.ui.utils.backToMain
 import com.metrolist.music.utils.IconUtils
+import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.widget.ArcWidgetEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.launch
-import java.util.Locale
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,6 +137,33 @@ fun AppearanceSettings(
     val (audioDetails, onAudioDetailsChange) = rememberPreference(ArcAudioDetailsKey, defaultValue = false)
     val hintScope = rememberCoroutineScope()
     val hintContext = LocalContext.current
+    val (widgetStyle, _) = rememberEnumPreference(ArcWidgetStyleKey, defaultValue = ArcWidgetStyle.MATTE)
+    val (widgetSmallProgress, _) = rememberPreference(ArcWidgetSmallProgressKey, defaultValue = true)
+    var showWidgetStyleDialog by rememberSaveable { mutableStateOf(false) }
+    val refreshWidget = {
+        EntryPointAccessors.fromApplication(hintContext.applicationContext, ArcWidgetEntryPoint::class.java).arcWidget()
+    }
+    if (showWidgetStyleDialog) {
+        EnumDialog(
+            onDismiss = { showWidgetStyleDialog = false },
+            onSelect = { style ->
+                showWidgetStyleDialog = false
+                hintScope.launch {
+                    hintContext.dataStore.edit { it[ArcWidgetStyleKey] = style.name }
+                    refreshWidget().render()
+                }
+            },
+            title = stringResource(R.string.arc_widget_style),
+            current = widgetStyle,
+            values = ArcWidgetStyle.entries,
+            valueText = {
+                when (it) {
+                    ArcWidgetStyle.MATTE -> stringResource(R.string.arc_widget_style_matte)
+                    ArcWidgetStyle.BLEED -> stringResource(R.string.arc_widget_style_bleed)
+                }
+            },
+        )
+    }
     val (listenTogetherInTopBar, onListenTogetherInTopBarChange) =
         rememberPreference(
             ListenTogetherInTopBarKey,
@@ -368,6 +343,41 @@ fun AppearanceSettings(
             items =
                 listOf(
                     switchItem(R.drawable.info, R.string.arc_audio_details, R.string.arc_audio_details_desc, audioDetails, onAudioDetailsChange),
+                ),
+        )
+
+        Spacer(modifier = Modifier.height(27.dp))
+
+        Material3SettingsGroup(
+            title = stringResource(R.string.arc_widget_section),
+            icon = R.drawable.album,
+            items =
+                listOf(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.palette),
+                        title = { Text(stringResource(R.string.arc_widget_style)) },
+                        description = {
+                            Text(
+                                when (widgetStyle) {
+                                    ArcWidgetStyle.MATTE -> stringResource(R.string.arc_widget_style_matte)
+                                    ArcWidgetStyle.BLEED -> stringResource(R.string.arc_widget_style_bleed)
+                                },
+                            )
+                        },
+                        onClick = { showWidgetStyleDialog = true },
+                    ),
+                    switchItem(
+                        R.drawable.album,
+                        R.string.arc_widget_small_progress,
+                        R.string.arc_widget_small_progress_desc,
+                        widgetSmallProgress,
+                        { enabled ->
+                            hintScope.launch {
+                                hintContext.dataStore.edit { it[ArcWidgetSmallProgressKey] = enabled }
+                                refreshWidget().render()
+                            }
+                        },
+                    ),
                 ),
         )
 

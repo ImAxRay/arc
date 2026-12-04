@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -78,10 +77,18 @@ fun Modifier.tapBounce(remoteTaps: Int = 0, tick: Boolean = true): Modifier {
         scaleY = scale.value
     }.pointerInput(Unit) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (tick) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val dip = scope.launch { scale.animateTo(ArcMotion.TAPPED_SCALE, tween(60)) }
-            waitForUpOrCancellation(PointerEventPass.Initial)
+            // ticks on a clean release only, so a scroll or a long hold that starts here stays silent
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    val quick = change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis
+                    if (tick && quick) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    break
+                }
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+            }
             scope.launch {
                 dip.join()
                 scale.animateTo(1f, ArcMotion.springy())
@@ -90,15 +97,31 @@ fun Modifier.tapBounce(remoteTaps: Int = 0, tick: Boolean = true): Modifier {
     }
 }
 
-/** Pops the icon when a song gets liked or unliked, but not when the next song just happens to be liked already. */
+/**
+ * Pops the icon when a song gets liked or unliked, but not when the next song just happens to be liked already.
+ * With [greetLiked], switching to a liked song gets its own lighter tick and smaller pop once its library row is [known].
+ */
 @Composable
-fun Modifier.likePop(liked: Boolean, songId: String?, known: Boolean = true): Modifier {
+fun Modifier.likePop(liked: Boolean, songId: String?, known: Boolean = true, greetLiked: Boolean = false): Modifier {
     val scale = remember { Animatable(1f) }
     val haptics = LocalHapticFeedback.current
     val seen = remember { mutableStateOf(Triple(songId, liked, known)) }
+    val greetFor = remember { mutableStateOf<String?>(null) }
     LaunchedEffect(liked, songId, known) {
         val (lastSong, wasLiked, wasKnown) = seen.value
         seen.value = Triple(songId, liked, known)
+        if (greetLiked) {
+            if (lastSong != null && lastSong != songId) greetFor.value = songId
+            if (known && greetFor.value == songId) {
+                greetFor.value = null
+                if (liked) {
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    scale.snapTo(0.8f)
+                    scale.animateTo(1f, ArcMotion.springy())
+                }
+                return@LaunchedEffect
+            }
+        }
         // A like that was only just loaded from the library isn't a change the user made.
         if (!known || !wasKnown || lastSong != songId || wasLiked == liked) return@LaunchedEffect
         // ToggleOff is too faint to feel on many phones, so an unlike gets a plain tick.

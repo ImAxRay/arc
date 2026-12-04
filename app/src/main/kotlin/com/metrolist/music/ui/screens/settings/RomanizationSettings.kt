@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.arc.arcScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +35,6 @@ import androidx.navigation.NavController
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.lyrics.JapaneseDictionary
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -120,8 +120,8 @@ fun RomanizationSettings(
             .arcScroll()
             .padding(horizontal = 16.dp)
     ) {
-        val dictionaryInstalled by JapaneseDictionary.installed.collectAsState()
-        val dictionaryProgress by JapaneseDictionary.progress.collectAsState()
+        val dictionaryInstalled by JapaneseDictionary.installed.collectAsStateWithLifecycle()
+        val dictionaryProgress by JapaneseDictionary.progress.collectAsStateWithLifecycle()
         val dictionaryScope = rememberCoroutineScope()
         val dictionaryContext = LocalContext.current
         Material3SettingsGroup(

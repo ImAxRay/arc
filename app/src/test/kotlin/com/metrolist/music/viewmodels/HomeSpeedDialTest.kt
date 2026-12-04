@@ -1,7 +1,9 @@
 package com.metrolist.music.viewmodels
 
 import com.metrolist.innertube.models.Artist
+import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.models.SongItem
+import com.metrolist.innertube.models.WatchEndpoint
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -83,6 +85,30 @@ class HomeSpeedDialTest {
         assertEquals(cached.map { it.id to it.title }, restored.map { it.id to it.title })
         assertEquals(restored, keepDialInPlace(restored, listOf(song("x")), emptySet(), emptySet()).take(3))
         assertEquals(emptyList<Any>(), decodeDialCache("not json"))
+    }
+
+    @Test
+    fun `cached dial mood mixes round-trip with their play endpoints`() {
+        val mix =
+            PlaylistItem(
+                id = "RDAMPL1",
+                title = "Energize Mix 1",
+                author = Artist(name = "YouTube Music", id = null),
+                songCountText = null,
+                thumbnail = "https://example.com/mix1.jpg",
+                playEndpoint = WatchEndpoint(playlistId = "RDAMPL1", params = "wAEB"),
+                shuffleEndpoint = null,
+                radioEndpoint = null,
+            )
+        val encoded = encodeDialMoodCache(mapOf("energize" to listOf(mix)))
+        val restored = decodeDialMoodCache(encoded)
+
+        val restoredMix = restored["energize"]?.single() as PlaylistItem
+        assertEquals(mix.id, restoredMix.id)
+        assertEquals(mix.title, restoredMix.title)
+        assertEquals(mix.thumbnail, restoredMix.thumbnail)
+        assertEquals(mix.playEndpoint, restoredMix.playEndpoint)
+        assertEquals(emptyMap<String, Any>(), decodeDialMoodCache("broken"))
     }
 
     private fun song(

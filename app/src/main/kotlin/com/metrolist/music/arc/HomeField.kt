@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,15 +48,24 @@ import kotlin.random.Random
 
 val ArcHomeBackgroundKey = stringPreferencesKey("arcHomeBackground")
 
-enum class HomeBackground { FIELD, BLADES, WAVES, OFF }
+enum class HomeBackground { FIELD, BLADES, LIGHTS, WAVES, OFF }
 
-/** What Home draws behind its content; the field needs Android 13's shaders and falls back to the waves before it. */
+/** What Home draws behind its content; shaders need Android 13 and fall back to the waves before it. */
 @Composable
-fun HomeBackdrop(style: HomeBackground, background: Color, tint: Color) {
+fun HomeBackdrop(
+    style: HomeBackground,
+    background: Color,
+    tint: Color,
+    secondary: Color = tint,
+    tertiary: Color = tint,
+    paused: Boolean = false,
+) {
+    val dark = background.luminance() < 0.5f
     when {
-        style == HomeBackground.FIELD && Build.VERSION.SDK_INT >= 33 -> HomeField(FieldLook.Lines, dark = background.luminance() < 0.5f)
-        style == HomeBackground.BLADES && Build.VERSION.SDK_INT >= 33 -> HomeField(FieldLook.Blades, dark = background.luminance() < 0.5f)
-        style != HomeBackground.OFF -> HomeWaves(tint)
+        style == HomeBackground.FIELD && Build.VERSION.SDK_INT >= 33 -> HomeField(FieldLook.Lines, dark = dark, paused = paused)
+        style == HomeBackground.BLADES && Build.VERSION.SDK_INT >= 33 -> HomeField(FieldLook.Blades, dark = dark, paused = paused)
+        style == HomeBackground.LIGHTS && Build.VERSION.SDK_INT >= 33 -> HomeLights(dark = dark, primary = tint, secondary = secondary, tertiary = tertiary, paused = paused)
+        style != HomeBackground.OFF -> HomeWaves(tint, paused = paused)
     }
 }
 
@@ -82,33 +92,36 @@ private var fieldSeconds = Random.nextFloat() * 20_000f
  */
 @RequiresApi(33)
 @Composable
-private fun HomeField(look: FieldLook, dark: Boolean, modifier: Modifier = Modifier) {
+private fun HomeField(look: FieldLook, dark: Boolean, paused: Boolean = false, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val still = rememberVisualsStill() || remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(size, look, dark, still) {
+    // the renderer survives pauses; only the ticker stops
+    var activeRenderer by remember { mutableStateOf<FieldRenderer?>(null) }
+    DisposableEffect(size, look, dark) {
         if (size.width == 0 || size.height == 0) return@DisposableEffect onDispose {}
         val renderer = FieldRenderer(size, look, dark) { frame = it }
-        val ticker = scope.launch {
-            renderer.render(fieldSeconds)
-            if (still) return@launch
-            // waits on the frame clock, so it stops while Arc is in the background
-            var last = withFrameMillis { it }
-            while (true) {
-                delay(1000L / FPS)
-                val now = withFrameMillis { it }
-                fieldSeconds += (now - last).coerceAtMost(3000L / FPS) / 1000f
-                last = now
-                renderer.render(fieldSeconds)
-            }
-        }
+        activeRenderer = renderer
+        renderer.render(fieldSeconds)
         onDispose {
-            ticker.cancel()
+            if (activeRenderer === renderer) activeRenderer = null
             renderer.release()
+        }
+    }
+    LaunchedEffect(activeRenderer, still, paused) {
+        val renderer = activeRenderer ?: return@LaunchedEffect
+        if (still || paused) return@LaunchedEffect
+        // waits on the frame clock, so it stops while Arc is in the background
+        var last = withFrameMillis { it }
+        while (true) {
+            delay(1000L / FPS)
+            val now = withFrameMillis { it }
+            fieldSeconds += (now - last).coerceAtMost(3000L / FPS) / 1000f
+            last = now
+            renderer.render(fieldSeconds)
         }
     }
     Box(
@@ -116,7 +129,7 @@ private fun HomeField(look: FieldLook, dark: Boolean, modifier: Modifier = Modif
             .fillMaxSize()
             .onSizeChanged { size = it }
             .drawBehind {
-                frame?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low) }
+                frame?.let { drawImage(it, dstSize = size, filterQuality = FilterQuality.Low) }
             },
     )
 }
@@ -286,5 +299,202 @@ half4 main(float2 xy) {
     col = min(col, float3(alpha));
     // on a light theme the same light is drawn as ink: white lines turn dark, colours turn to their opposites
     return half4(dark > 0.5 ? col : float3(alpha) - col, alpha);
+}
+"""
+
+private const val LIGHTS_FPS = 24
+private const val LIGHTS_SCALE = 0.20f
+
+private var lightsSeconds = Random.nextFloat() * 1_000f
+
+/**
+ * Three large, velvety glowing blobs drifting slowly across the dark background in the active theme's
+ * palette (with the third softly breathing behind the bottom mini player). Rendered at 10% resolution
+ * with GPU bilinear filtering at 24 FPS: butter-smooth, zero hard edges, and lighter than Blades.
+ */
+@RequiresApi(33)
+@Composable
+private fun HomeLights(
+    dark: Boolean,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    paused: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val still = rememberVisualsStill() || remember {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // the renderer survives player opens; only the ticker stops
+    var activeRenderer by remember { mutableStateOf<LightsRenderer?>(null) }
+    DisposableEffect(size, dark, primary, secondary, tertiary) {
+        if (size.width == 0 || size.height == 0) return@DisposableEffect onDispose {}
+        val renderer = LightsRenderer(size, dark, primary, secondary, tertiary) { frame = it }
+        activeRenderer = renderer
+        renderer.render(lightsSeconds)
+        onDispose {
+            if (activeRenderer === renderer) activeRenderer = null
+            renderer.release()
+        }
+    }
+    LaunchedEffect(activeRenderer, still, paused) {
+        val renderer = activeRenderer ?: return@LaunchedEffect
+        if (still || paused) return@LaunchedEffect
+        var last = withFrameMillis { it }
+        while (true) {
+            delay(1000L / LIGHTS_FPS)
+            val now = withFrameMillis { it }
+            lightsSeconds = (lightsSeconds + (now - last).coerceAtMost(3000L / LIGHTS_FPS) / 1000f) % 10_000f
+            last = now
+            renderer.render(lightsSeconds)
+        }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .onSizeChanged { size = it }
+            .drawBehind {
+                frame?.let { drawImage(it, dstSize = size, filterQuality = FilterQuality.Medium) }
+            },
+    )
+}
+
+@RequiresApi(33)
+private class LightsRenderer(
+    screen: IntSize,
+    dark: Boolean,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    private val onFrame: (ImageBitmap) -> Unit,
+) {
+    private val size = IntSize(
+        (screen.width * LIGHTS_SCALE).roundToInt().coerceAtLeast(16),
+        (screen.height * LIGHTS_SCALE).roundToInt().coerceAtLeast(16),
+    )
+    private val shader = RuntimeShader(LIGHTS_SHADER).apply {
+        setFloatUniform("res", size.width.toFloat(), size.height.toFloat())
+        setFloatUniform("dark", if (dark) 1f else 0f)
+        setFloatUniform("c0", primary.red, primary.green, primary.blue)
+        setFloatUniform("c1", tertiary.red, tertiary.green, tertiary.blue)
+        setFloatUniform("c2", secondary.red, secondary.green, secondary.blue)
+    }
+    private val paint = Paint().apply { shader = this@LightsRenderer.shader }
+    private val reader = ImageReader.newInstance(
+        size.width,
+        size.height,
+        PixelFormat.RGBA_8888,
+        3,
+        HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
+    )
+    private val node = RenderNode("HomeLights").apply { setPosition(0, 0, size.width, size.height) }
+    private val renderer = HardwareRenderer().apply {
+        setSurface(reader.surface)
+        setContentRoot(node)
+        isOpaque = false
+    }
+    private var shown: Image? = null
+    private var released = false
+
+    init {
+        reader.setOnImageAvailableListener({
+            val image = it.acquireLatestImage() ?: return@setOnImageAvailableListener
+            if (released) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            val buffer = image.hardwareBuffer
+            val bitmap = buffer?.let { b -> Bitmap.wrapHardwareBuffer(b, ColorSpace.get(ColorSpace.Named.SRGB)) }
+            buffer?.close()
+            if (bitmap == null) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            onFrame(bitmap.asImageBitmap())
+            shown?.close()
+            shown = image
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    fun render(seconds: Float) {
+        shader.setFloatUniform("t", seconds)
+        val canvas = node.beginRecording()
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, BlendMode.CLEAR)
+        canvas.drawPaint(paint)
+        node.endRecording()
+        renderer.createRenderRequest().syncAndDraw()
+    }
+
+    fun release() {
+        released = true
+        renderer.destroy()
+        node.discardDisplayList()
+        reader.close()
+        shown = null
+    }
+}
+
+// Pure analytic Gaussian blobs: infinitely smooth with zero hard edges and subtle OLED anti-banding dither.
+private const val LIGHTS_SHADER = """
+uniform float2 res;
+uniform float t;
+uniform float dark;
+uniform float3 c0;
+uniform float3 c1;
+uniform float3 c2;
+
+float dither(float2 p) {
+    float n = fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+    return (n - 0.5) / 255.0;
+}
+
+// Strips the white pastel floor from Material 3 dark-theme tones so lights stay deep and rich, never milky.
+float3 deepHue(float3 c, float3 fallback) {
+    float floorW = min(c.r, min(c.g, c.b));
+    float3 pure = max(c - float3(floorW * 0.94), float3(0.0));
+    float peak = max(pure.r, max(pure.g, pure.b));
+    if (peak < 0.04) return fallback;
+    return pow(pure / peak, float3(1.35));
+}
+
+float blob(float2 uv, float aspect, float2 center, float invR2) {
+    float2 d = float2((uv.x - center.x) * aspect, uv.y - center.y);
+    return exp(-dot(d, d) * invR2);
+}
+
+half4 main(float2 xy) {
+    float2 uv = xy / res;
+    float aspect = res.x / max(res.y, 1.0);
+    float s = t * 0.16;
+
+    // Three compact, moody glowing lights drifting slowly across plenty of open dark background.
+    float2 p0 = float2(0.24 + 0.20 * sin(s * 0.73), 0.20 + 0.12 * cos(s * 0.59));
+    float2 p1 = float2(0.76 + 0.18 * cos(s * 0.61 + 1.2), 0.50 + 0.16 * sin(s * 0.53 + 0.8));
+    float2 p2 = float2(0.46 + 0.22 * sin(s * 0.47 + 2.4), 0.84 + 0.05 * cos(s * 0.67));
+
+    float b0 = blob(uv, aspect, p0, 52.0 + 6.0 * sin(s * 0.41));
+    float b1 = blob(uv, aspect, p1, 64.0 + 7.0 * cos(s * 0.37));
+    float b2 = blob(uv, aspect, p2, 58.0 + 6.0 * sin(s * 0.49 + 1.0));
+
+    float3 col0 = deepHue(c0, float3(0.18, 0.44, 1.0));
+    float3 col1 = deepHue(c1, float3(0.58, 0.18, 0.96));
+    float3 col2 = deepHue(c2, float3(0.08, 0.68, 0.88));
+
+    float3 sum = col0 * b0 + col1 * b1 + col2 * b2;
+    float total = b0 + b1 + b2;
+
+    if (dark > 0.5) {
+        float3 col = (1.0 - exp(-sum * 1.1)) * 0.22;
+        col = max(col + float3(dither(xy)), float3(0.0));
+        float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
+        return half4(half3(min(col, float3(a))), half(a));
+    } else {
+        float a = clamp((1.0 - exp(-total * 1.1)) * 0.13 + dither(xy), 0.0, 0.16);
+        float3 wash = clamp(sum / max(total, 0.001), 0.0, 1.0);
+        return half4(half3(wash * a), half(a));
+    }
 }
 """

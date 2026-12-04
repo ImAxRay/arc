@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -13,6 +12,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.R
 import com.metrolist.music.ui.component.Material3MenuItemData
 import com.metrolist.music.utils.dataStore
@@ -37,7 +37,7 @@ suspend fun toggleDislike(context: Context, songId: String) {
 fun dislikeMenuItem(songId: String, onDone: () -> Unit): Material3MenuItemData {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val disliked by remember(context) { dislikedSongs(context) }.collectAsState(initial = emptySet())
+    val disliked by remember(context) { dislikedSongs(context) }.collectAsStateWithLifecycle(initialValue = emptySet())
     val isDisliked = songId in disliked
     return Material3MenuItemData(
         title = { Text(stringResource(if (isDisliked) R.string.arc_undislike else R.string.arc_dislike)) },

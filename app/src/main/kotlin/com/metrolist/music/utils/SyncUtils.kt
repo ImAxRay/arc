@@ -17,6 +17,9 @@ import com.metrolist.innertube.pages.PlaylistPage
 import com.metrolist.innertube.utils.completed
 import com.metrolist.innertube.utils.parseCookieString
 import com.metrolist.lastfm.LastFM
+import com.metrolist.music.arc.UntitledMusic
+import com.metrolist.music.arc.isOwnFile
+import com.metrolist.music.constants.AutoDownloadOnLikeKey
 import com.metrolist.music.constants.InnerTubeCookieKey
 import com.metrolist.music.constants.LastFMUseSendLikes
 import com.metrolist.music.constants.LastFullSyncKey
@@ -32,6 +35,8 @@ import com.metrolist.music.extensions.collectLatest
 import com.metrolist.music.extensions.isInternetConnected
 import com.metrolist.music.extensions.isSyncEnabled
 import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.music.playback.DownloadUtil
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -216,10 +221,18 @@ internal fun setVideoIdUpdatesForAddedSongs(
     return updates
 }
 
+internal fun shouldAutoDownloadLikedSong(song: SongEntity): Boolean =
+    song.liked &&
+        !song.isEpisode &&
+        !song.isLocal &&
+        !isOwnFile(song.id) &&
+        !UntitledMusic.isUntitledSong(song.id)
+
 @Singleton
 class SyncUtils @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: MusicDatabase,
+    private val downloadUtil: Lazy<DownloadUtil>,
 ) {
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         if (throwable !is CancellationException) {
@@ -303,7 +316,7 @@ class SyncUtils @Inject constructor(
             }
 
         syncScope.launch {
-            val loaded = context.dataStore.get(LastFullSyncKey, 0L)
+            val loaded = context.dataStore.data.first()[LastFullSyncKey] ?: 0L
             cachedLastSyncEpoch = maxOf(cachedLastSyncEpoch, loaded)
         }
 
@@ -469,7 +482,7 @@ class SyncUtils @Inject constructor(
                 return@launch
             }
 
-            val lastSync = context.dataStore.get(LastFullSyncKey, 0L)
+            val lastSync = context.dataStore.data.first()[LastFullSyncKey] ?: 0L
             val effectiveLastSync = maxOf(lastSync, cachedLastSyncEpoch)
             val currentTime = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
             if (effectiveLastSync > 0 && (currentTime - effectiveLastSync) < SYNC_COOLDOWN) {
@@ -487,6 +500,13 @@ class SyncUtils @Inject constructor(
     }
 
     fun likeSong(s: SongEntity) {
+        if (shouldAutoDownloadLikedSong(s)) {
+            syncScope.launch {
+                if (context.dataStore.data.first()[AutoDownloadOnLikeKey] ?: false) {
+                    downloadUtil.get().download(s.id)
+                }
+            }
+        }
         enqueue(SyncOperation.LikeSong(s))
     }
 

@@ -118,7 +118,6 @@ import com.metrolist.music.constants.PlaylistEditLockKey
 import com.metrolist.music.constants.PlaylistSongSortDescendingKey
 import com.metrolist.music.constants.PlaylistSongSortType
 import com.metrolist.music.constants.PlaylistSongSortTypeKey
-import com.metrolist.music.constants.SwipeToRemoveSongKey
 import com.metrolist.music.db.entities.Playlist
 import com.metrolist.music.db.entities.PlaylistSong
 import com.metrolist.music.db.entities.PlaylistSongMap
@@ -832,7 +831,8 @@ fun LocalPlaylistHeader(
         )
 
     val cropColor = MaterialTheme.colorScheme
-    val darkTheme = darkMode == DarkMode.ON || (darkMode == DarkMode.AUTO && isSystemInDarkTheme())
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = darkMode == DarkMode.ON || (darkMode == DarkMode.AUTO && systemDark)
 
     val pickLauncher =
         rememberLauncherForActivityResult(

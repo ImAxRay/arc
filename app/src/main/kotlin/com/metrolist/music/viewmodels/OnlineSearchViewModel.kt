@@ -27,11 +27,11 @@ import com.metrolist.music.constants.PauseSearchHistoryKey
 import com.metrolist.music.models.ItemsPage
 import com.metrolist.music.utils.SearchRoutes
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -48,6 +48,9 @@ constructor(
     val filter = MutableStateFlow<YouTube.SearchFilter?>(null)
     var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
+    var loadMoreFailed by mutableStateOf(false)
+        private set
+    private var loadingMore = false
 
     private suspend fun resolveSearchMetadata(items: List<YTItem>): List<YTItem> =
         coroutineScope {
@@ -89,7 +92,7 @@ constructor(
     private suspend fun loadSummaryPage() {
         if (summaryPage == null) {
             YouTube
-                .searchSummary(query, recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false))
+                .searchSummary(query, recordSearchHistory = !(context.dataStore.data.first()[PauseSearchHistoryKey] ?: false))
                 .onSuccess { page ->
                     val resolvedItems = resolveSearchMetadata(page.summaries.flatMap { it.items })
                     var offset = 0
@@ -101,13 +104,13 @@ constructor(
                             resolvedSummary
                         }
                     val resolvedPage = page.copy(summaries = resolvedSummaries)
-                    val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                    val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                    val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+                    val hideExplicit = context.dataStore.data.first()[HideExplicitKey] ?: false
+                    val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
+                    val hideYoutubeShorts = context.dataStore.data.first()[HideYoutubeShortsKey] ?: false
                     summaryPage =
                         resolvedPage
                             .filterExplicit(hideExplicit)
-                            .filterVideoSongs(hideVideoSongs || !context.dataStore.get(com.metrolist.music.arc.ArcSearchVideosKey, false))
+                            .filterVideoSongs(hideVideoSongs || !(context.dataStore.data.first()[com.metrolist.music.arc.ArcSearchVideosKey] ?: false))
                             .filterYoutubeShorts(hideYoutubeShorts)
                 }.onFailure {
                     reportException(it)
@@ -115,78 +118,101 @@ constructor(
         }
     }
 
-    init {
-        viewModelScope.launch {
-            filter.collect { filter ->
-                if (filter == null) {
-                    loadSummaryPage()
-                } else if (filter == YouTube.SearchFilter.FILTER_EPISODE) {
-                    // The FILTER_EPISODE API returns episodes in a format that differs from the
-                    // summary search: playlistItemData is absent and the subtitle structure is
-                    // different, making reliable isEpisode detection fail for many items.
-                    // Reuse the "Episodes" section from the summary page instead — it is already
-                    // parsed correctly by fromMusicResponsiveListItemRenderer and guaranteed to
-                    // show the same results as the episodes section in the "All" filter.
-                    if (viewStateMap[filter.value] == null) {
-                        loadSummaryPage()
-                        summaryPage?.let { page ->
-                            val episodes = page.summaries
-                                .firstOrNull { it.title == "Episodes" }
-                                ?.items
-                                .orEmpty()
-                            viewStateMap[filter.value] = ItemsPage(episodes, null)
-                        }
-                    }
-                } else {
-                    if (viewStateMap[filter.value] == null) {
-                        YouTube
-                            .search(query, filter, recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false))
-                            .onSuccess { result ->
-                                val resolvedItems = resolveSearchMetadata(result.items)
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-                                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-                                viewStateMap[filter.value] =
-                                    ItemsPage(
-                                        resolvedItems
-                                            .distinctBy { it.id }
-                                            .filterExplicit(hideExplicit)
-                                            .filterVideoSongs(hideVideoSongs)
-                                            .filterYoutubeShorts(hideYoutubeShorts),
-                                        result.continuation,
-                                    )
-                            }.onFailure {
-                                reportException(it)
-                            }
-                    }
+    var loadFailed by mutableStateOf(false)
+
+    private suspend fun load(filter: YouTube.SearchFilter?) {
+        loadFailed = false
+        if (filter == null) {
+            loadSummaryPage()
+        } else if (filter == YouTube.SearchFilter.FILTER_EPISODE) {
+            // The FILTER_EPISODE API returns episodes in a format that differs from the
+            // summary search: playlistItemData is absent and the subtitle structure is
+            // different, making reliable isEpisode detection fail for many items.
+            // Reuse the "Episodes" section from the summary page instead — it is already
+            // parsed correctly by fromMusicResponsiveListItemRenderer and guaranteed to
+            // show the same results as the episodes section in the "All" filter.
+            if (viewStateMap[filter.value] == null) {
+                loadSummaryPage()
+                summaryPage?.let { page ->
+                    val episodes = page.summaries
+                        .firstOrNull { it.title == "Episodes" }
+                        ?.items
+                        .orEmpty()
+                    viewStateMap[filter.value] = ItemsPage(episodes, null)
                 }
             }
+        } else {
+            if (viewStateMap[filter.value] == null) {
+                YouTube
+                    .search(query, filter, recordSearchHistory = !(context.dataStore.data.first()[PauseSearchHistoryKey] ?: false))
+                    .onSuccess { result ->
+                        val resolvedItems = resolveSearchMetadata(result.items)
+                        val hideExplicit = context.dataStore.data.first()[HideExplicitKey] ?: false
+                        val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
+                        val hideYoutubeShorts = context.dataStore.data.first()[HideYoutubeShortsKey] ?: false
+                        viewStateMap[filter.value] =
+                            ItemsPage(
+                                resolvedItems
+                                    .distinctBy { it.id }
+                                    .filterExplicit(hideExplicit)
+                                    .filterVideoSongs(hideVideoSongs)
+                                    .filterYoutubeShorts(hideYoutubeShorts),
+                                result.continuation,
+                            )
+                    }.onFailure {
+                        reportException(it)
+                    }
+            }
         }
+        loadFailed = if (filter == null) summaryPage == null else viewStateMap[filter.value] == null
+        loadMoreFailed = false
+    }
+
+    init {
+        viewModelScope.launch {
+            filter.collect { load(it) }
+        }
+    }
+
+    fun retry() {
+        viewModelScope.launch { load(filter.value) }
     }
 
     fun loadMore() {
         val currentFilter = filter.value
         val filterValue = currentFilter?.value ?: return
+        if (loadingMore) return
+        loadingMore = true
+        loadMoreFailed = false
         viewModelScope.launch {
-            val viewState = viewStateMap[filterValue] ?: return@launch
-            val continuation = viewState.continuation ?: return@launch
-            val searchResult =
-                YouTube.searchContinuation(
-                    continuation,
-                    recordSearchHistory = !context.dataStore.get(PauseSearchHistoryKey, false),
-                ).getOrNull() ?: return@launch
-            val resolvedItems = resolveSearchMetadata(searchResult.items)
-            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-            val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-            val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-            val newItems = resolvedItems
-                .filterExplicit(hideExplicit)
-                .filterVideoSongs(hideVideoSongs)
-                .filterYoutubeShorts(hideYoutubeShorts)
-            viewStateMap[filterValue] = ItemsPage(
-                (viewState.items + newItems).distinctBy { it.id },
-                searchResult.continuation
-            )
+            try {
+                val viewState = viewStateMap[filterValue] ?: return@launch
+                val continuation = viewState.continuation ?: return@launch
+                val searchResult =
+                    YouTube.searchContinuation(
+                        continuation,
+                        recordSearchHistory = !(context.dataStore.data.first()[PauseSearchHistoryKey] ?: false),
+                    ).onFailure { reportException(it) }.getOrNull()
+                if (searchResult == null) {
+                    loadMoreFailed = true
+                    return@launch
+                }
+                val resolvedItems = resolveSearchMetadata(searchResult.items)
+                val prefs = context.dataStore.data.first()
+                val hideExplicit = prefs[HideExplicitKey] ?: false
+                val hideVideoSongs = prefs[HideVideoSongsKey] ?: false
+                val hideYoutubeShorts = prefs[HideYoutubeShortsKey] ?: false
+                val newItems = resolvedItems
+                    .filterExplicit(hideExplicit)
+                    .filterVideoSongs(hideVideoSongs)
+                    .filterYoutubeShorts(hideYoutubeShorts)
+                viewStateMap[filterValue] = ItemsPage(
+                    (viewState.items + newItems).distinctBy { it.id },
+                    searchResult.continuation
+                )
+            } finally {
+                loadingMore = false
+            }
         }
     }
 }

@@ -6,14 +6,23 @@
 package com.metrolist.music.ui.screens.artist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.Color
+import com.metrolist.music.arc.SongSelectionBar
+import com.metrolist.music.arc.rememberSongSelection
+import com.metrolist.music.arc.selectableSong
+import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.music.ui.menu.SelectionSongMenu
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -85,6 +94,7 @@ fun ArtistSongsScreen(
     val artist by viewModel.artist.collectAsStateWithLifecycle()
     val songs by viewModel.songs.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
+    val selection = rememberSongSelection()
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -156,29 +166,20 @@ fun ArtistSongsScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {
-                                    if (song.id == mediaMetadata?.id) {
-                                        playerConnection.togglePlayPause()
-                                    } else {
-                                        playerConnection.playQueue(
-                                            ListQueue(
-                                                title = queueAllSongsStr,
-                                                items = songs.map { it.toMediaItem() },
-                                                startIndex = index,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onLongClick = {
-                                    menuState.show {
-                                        SongMenu(
-                                            originalSong = song,
-                                            onDismiss = menuState::dismiss,
-                                        )
-                                    }
-                                },
-                            ).animateItem(),
+                            .background(if (song.id in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .selectableSong(song.id, selection) {
+                                if (song.id == mediaMetadata?.id) {
+                                    playerConnection.togglePlayPause()
+                                } else {
+                                    playerConnection.playQueue(
+                                        ListQueue(
+                                            title = queueAllSongsStr,
+                                            items = songs.map { it.toMediaItem() },
+                                            startIndex = index,
+                                        ),
+                                    )
+                                }
+                            }.animateItem(),
                 )
             }
         }
@@ -199,6 +200,7 @@ fun ArtistSongsScreen(
         )
 
         HideOnScrollFAB(
+            visible = !selection.active && songs.isNotEmpty(),
             lazyListState = lazyListState,
             icon = R.drawable.shuffle,
             onClick = {
@@ -209,6 +211,26 @@ fun ArtistSongsScreen(
                     ),
                 )
             },
+        )
+
+        SongSelectionBar(
+            selection = selection,
+            all = { songs.map { it.id } },
+            picked = { songs.filter { it.id in selection.ids }.map { it.toMediaMetadata() } },
+            onMore = {
+                menuState.show {
+                    SelectionSongMenu(
+                        songSelection = songs.filter { it.id in selection.ids },
+                        onDismiss = menuState::dismiss,
+                        clearAction = selection::clear,
+                        compact = true,
+                    )
+                }
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
         )
     }
 }

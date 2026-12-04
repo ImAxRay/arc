@@ -4,11 +4,13 @@ import android.os.Looper
 import android.util.LruCache
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
+import com.metrolist.music.utils.ArcHttp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.security.MessageDigest
@@ -26,8 +28,10 @@ object SponsorSkip {
     private const val CATEGORY = "music_offtopic"
     private const val MIN_SEGMENT_MS = 1_000L
     private const val END_SLACK_MS = 1_500L
+    private const val BUFFERED_INTRO_WAIT_MAX_MS = 8_000L
+    private const val BUFFERED_INTRO_WAIT_TIMEOUT_MS = 1_500L
 
-    private val http by lazy { OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build() }
+    private val http by lazy { ArcHttp.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build() }
     private val known = LruCache<String, List<LongRange>>(128)
     private val messages = mutableListOf<PlayerMessage>()
 
@@ -81,7 +85,22 @@ object SponsorSkip {
                 }
         }
         val now = player.currentPosition
-        found.firstOrNull { now >= it.first && now < it.last - END_SLACK_MS }?.let { skip(player, id, it, isCurrent) }
+        val activeIntro = found.firstOrNull { now >= it.first && now < it.last - END_SLACK_MS }
+        if (activeIntro != null) {
+            if (player.playbackState == Player.STATE_BUFFERING && activeIntro.last <= BUFFERED_INTRO_WAIT_MAX_MS) {
+                var waited = 0L
+                while (waited < BUFFERED_INTRO_WAIT_TIMEOUT_MS &&
+                    isCurrent() &&
+                    player.currentMediaItem?.mediaId == id &&
+                    player.playbackState == Player.STATE_BUFFERING &&
+                    player.bufferedPosition < activeIntro.last
+                ) {
+                    delay(25L)
+                    waited += 25L
+                }
+            }
+            skip(player, id, activeIntro, isCurrent)
+        }
     }
 
     private fun skip(player: ExoPlayer, id: String, span: LongRange, isCurrent: () -> Boolean) {

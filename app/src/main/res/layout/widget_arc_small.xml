@@ -7,28 +7,136 @@
     android:clipToOutline="true">
 
     <ImageView
-        android:id="@+id/arc_cover"
+        android:id="@+id/arc_ground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="@string/album_art"
-        android:scaleType="centerCrop"
-        android:src="@drawable/arc_widget_blank" />
+        android:background="#FF121316"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
 
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/arc_widget_grain"
+        android:importantForAccessibility="no" />
+
+    <ImageView
+        android:id="@+id/arc_rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:src="@drawable/arc_widget_rim" />
+
+    <!-- Optional World Pinch progress arc wrapping around the vinyl; stays in place on pause. -->
     <FrameLayout
-        android:id="@+id/arc_play"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="8dp"
-        android:background="@drawable/arc_widget_disc"
-        android:contentDescription="@string/play_pause">
+        android:id="@+id/arc_small_ring"
+        android:layout_width="160dp"
+        android:layout_height="160dp"
+        android:layout_gravity="center">
 
         <ImageView
-            android:id="@+id/arc_play_icon"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/arc_widget_ring_track" />
+
+        <ProgressBar
+            android:id="@+id/arc_ring_tail"
+            style="@style/ArcWidgetArm"
+            android:progressDrawable="@drawable/arc_widget_ring_progress" />
+
+        <ImageView
+            android:id="@+id/arc_ring_cap"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/arc_widget_ring_cap" />
+
+        <ProgressBar
+            android:id="@+id/arc_ring_head"
+            style="@style/ArcWidgetArm"
+            android:progressDrawable="@drawable/arc_widget_ring_head" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/arc_record"
+        android:layout_width="168dp"
+        android:layout_height="258dp"
+        android:layout_gravity="center">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/arc_widget_record" />
+
+        <FrameLayout
+            android:id="@+id/arc_disc"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center"
+            android:background="@drawable/arc_widget_label"
+            android:clipToOutline="true">
+
+            <ImageView
+                android:id="@+id/arc_cover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/album_art"
+                android:scaleType="centerCrop"
+                android:src="@drawable/arc_widget_blank" />
+
+            <ViewFlipper
+                android:id="@+id/arc_coast"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autoStart="false"
+                android:inAnimation="@anim/arc_widget_coast"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/arc_cover_coast_a"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:id="@+id/arc_cover_coast_b"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop" />
+            </ViewFlipper>
+
+            <!-- ArcWidgetManager adds a new spinner here each time playback starts. -->
+            <FrameLayout
+                android:id="@+id/arc_spin_box"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+
+        <ImageView
+            android:layout_width="6dp"
+            android:layout_height="6dp"
             android:layout_gravity="center"
             android:importantForAccessibility="no"
-            android:src="@drawable/arc_widget_play" />
+            android:src="@drawable/arc_widget_hole" />
+
+        <FrameLayout
+            android:id="@+id/arc_hit"
+            android:layout_width="130dp"
+            android:layout_height="130dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/play_pause" />
     </FrameLayout>
+
+    <TextView
+        android:id="@+id/arc_word"
+        style="@style/ArcWidgetWord"
+        android:gravity="center"
+        android:padding="14dp" />
 </FrameLayout>

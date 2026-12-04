@@ -16,11 +16,11 @@ import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.constants.HideVideoSongsKey
 import com.metrolist.music.constants.HideYoutubeShortsKey
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -35,12 +35,19 @@ constructor(
     private val params = savedStateHandle.get<String>("params")
 
     val result = MutableStateFlow<BrowseResult?>(null)
+    val loadFailed = MutableStateFlow(false)
 
     init {
+        load()
+    }
+
+    fun load() {
+        loadFailed.value = false
         viewModelScope.launch {
-            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-            val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-            val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+            val prefs = context.dataStore.data.first()
+            val hideExplicit = prefs[HideExplicitKey] ?: false
+            val hideVideoSongs = prefs[HideVideoSongsKey] ?: false
+            val hideYoutubeShorts = prefs[HideYoutubeShortsKey] ?: false
             YouTube
                 .browse(browseId, params)
                 .onSuccess {
@@ -50,6 +57,7 @@ constructor(
                         .filterYoutubeShorts(hideYoutubeShorts)
                 }.onFailure {
                     reportException(it)
+                    loadFailed.value = true
                 }
         }
     }

@@ -90,7 +90,7 @@ fun PlaylistMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-    val dbPlaylist by database.playlist(playlist.id).collectAsStateWithLifecycle(initialValue = playlist)
+    val dbPlaylist by remember(database, playlist.id) { database.playlist(playlist.id) }.collectAsStateWithLifecycle(initialValue = playlist)
     var songs by remember {
         mutableStateOf(emptyList<Song>())
     }
@@ -357,17 +357,20 @@ fun PlaylistMenu(
                             },
                             text = stringResource(R.string.share),
                             onClick = {
-                                onDismiss()
-                                val intent =
-                                    Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "https://music.youtube.com/playlist?list=${dbPlaylist?.playlist?.browseId}",
-                                        )
-                                    }
-                                context.startActivity(Intent.createChooser(intent, null))
+                                val shareLink = dbPlaylist?.playlist?.shareLink
+                                if (shareLink == null) {
+                                    // Local-only playlists have no link; share them as an exported file.
+                                    showExportDialog = true
+                                } else {
+                                    onDismiss()
+                                    val intent =
+                                        Intent().apply {
+                                            action = Intent.ACTION_SEND
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareLink)
+                                        }
+                                    context.startActivity(Intent.createChooser(intent, null))
+                                }
                             },
                         ),
                     ),
@@ -588,30 +591,6 @@ fun PlaylistMenu(
                                     },
                                     onClick = {
                                         showDeletePlaylistDialog = true
-                                    },
-                                ),
-                            )
-                        }
-                        playlist.playlist.shareLink?.let { shareLink ->
-                            add(
-                                Material3MenuItemData(
-                                    title = { Text(text = stringResource(R.string.share)) },
-                                    description = { Text(text = stringResource(R.string.share_desc)) },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.share),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        val intent =
-                                            Intent().apply {
-                                                action = Intent.ACTION_SEND
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, shareLink)
-                                            }
-                                        context.startActivity(Intent.createChooser(intent, null))
-                                        onDismiss()
                                     },
                                 ),
                             )

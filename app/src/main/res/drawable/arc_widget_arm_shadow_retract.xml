@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/arc_widget_arm_shade">
+    <target android:name="body">
+        <aapt:attr name="android:animation">
+            <set android:ordering="sequentially">
+                <objectAnimator
+                    android:duration="65"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,151.66 L42.66,134.71 L42.51,117.77 L42.47,100.83 L42.51,89.94 L42.56,83.89 L42.74,80.37 L43.18,76.92 L43.94,73.55 L45.09,70.38 L46.70,67.47 L48.80,65.02 L50.89,63.40 L53.24,62.19 L55.83,61.36 L58.34,60.94 L60.84,60.78 L60.60,56.48 L57.79,56.77 L54.84,57.39 L51.70,58.50 L48.74,60.16 L46.13,62.34 L43.63,65.48 L41.82,68.97 L40.61,72.66 L39.86,76.39 L39.47,80.15 L39.36,83.88 L39.41,89.94 L39.45,100.83 L39.41,117.77 L39.26,134.71 L39.04,151.66 L38.81,202.60 Z"
+                    android:valueTo="M43.11,202.60 L42.88,153.01 L42.66,137.43 L42.51,121.84 L42.47,106.25 L42.51,96.23 L42.56,90.66 L42.60,87.32 L42.64,83.99 L42.80,80.77 L43.18,77.58 L43.82,74.46 L44.77,71.49 L45.84,69.17 L47.17,67.08 L48.79,65.25 L50.54,63.83 L52.34,62.78 L50.41,58.94 L48.04,60.45 L45.90,62.34 L43.92,64.76 L42.37,67.42 L41.21,70.20 L40.25,73.62 L39.66,77.07 L39.36,80.53 L39.28,83.98 L39.32,87.32 L39.36,90.66 L39.41,96.23 L39.45,106.25 L39.41,121.84 L39.26,137.43 L39.04,153.01 L38.81,202.60 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="60"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,153.01 L42.66,137.43 L42.51,121.84 L42.47,106.25 L42.51,96.23 L42.56,90.66 L42.60,87.32 L42.64,83.99 L42.80,80.77 L43.18,77.58 L43.82,74.46 L44.77,71.49 L45.84,69.17 L47.17,67.08 L48.79,65.25 L50.54,63.83 L52.34,62.78 L50.41,58.94 L48.04,60.45 L45.90,62.34 L43.92,64.76 L42.37,67.42 L41.21,70.20 L40.25,73.62 L39.66,77.07 L39.36,80.53 L39.28,83.98 L39.32,87.32 L39.36,90.66 L39.41,96.23 L39.45,106.25 L39.41,121.84 L39.26,137.43 L39.04,153.01 L38.81,202.60 Z"
+                    android:valueTo="M43.11,202.60 L42.88,154.71 L42.66,140.81 L42.51,126.92 L42.47,113.03 L42.51,104.10 L42.56,99.14 L42.60,96.16 L42.64,93.18 L42.69,90.20 L42.74,87.23 L42.79,84.26 L42.93,81.38 L43.17,79.01 L43.54,76.69 L44.06,74.38 L44.69,72.37 L45.43,70.53 L41.48,68.83 L40.69,71.07 L40.07,73.44 L39.60,76.00 L39.31,78.60 L39.15,81.16 L39.13,84.24 L39.18,87.23 L39.23,90.20 L39.28,93.18 L39.32,96.16 L39.36,99.14 L39.41,104.10 L39.45,113.03 L39.41,126.92 L39.26,140.81 L39.04,154.71 L38.81,202.60 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="55"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,154.71 L42.66,140.81 L42.51,126.92 L42.47,113.03 L42.51,104.10 L42.56,99.14 L42.60,96.16 L42.64,93.18 L42.69,90.20 L42.74,87.23 L42.79,84.26 L42.93,81.38 L43.17,79.01 L43.54,76.69 L44.06,74.38 L44.69,72.37 L45.43,70.53 L41.48,68.83 L40.69,71.07 L40.07,73.44 L39.60,76.00 L39.31,78.60 L39.15,81.16 L39.13,84.24 L39.18,87.23 L39.23,90.20 L39.28,93.18 L39.32,96.16 L39.36,99.14 L39.41,104.10 L39.45,113.03 L39.41,126.92 L39.26,140.81 L39.04,154.71 L38.81,202.60 Z"
+                    android:valueTo="M43.11,202.60 L42.88,156.74 L42.66,144.88 L42.51,133.02 L42.47,121.16 L42.51,113.54 L42.56,109.30 L42.60,106.76 L42.64,104.22 L42.69,101.68 L42.74,99.14 L42.79,96.59 L42.85,94.05 L42.90,91.93 L42.96,89.82 L43.01,87.70 L43.06,85.75 L43.11,83.90 L38.81,83.88 L38.86,85.75 L38.91,87.70 L38.96,89.82 L39.02,91.93 L39.07,94.05 L39.13,96.59 L39.18,99.14 L39.23,101.68 L39.28,104.22 L39.32,106.76 L39.36,109.30 L39.41,113.54 L39.45,121.16 L39.41,133.02 L39.26,144.88 L39.04,156.74 L38.81,202.60 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="55"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,156.74 L42.66,144.88 L42.51,133.02 L42.47,121.16 L42.51,113.54 L42.56,109.30 L42.60,106.76 L42.64,104.22 L42.69,101.68 L42.74,99.14 L42.79,96.59 L42.85,94.05 L42.90,91.93 L42.96,89.82 L43.01,87.70 L43.06,85.75 L43.11,83.90 L38.81,83.88 L38.86,85.75 L38.91,87.70 L38.96,89.82 L39.02,91.93 L39.07,94.05 L39.13,96.59 L39.18,99.14 L39.23,101.68 L39.28,104.22 L39.32,106.76 L39.36,109.30 L39.41,113.54 L39.45,121.16 L39.41,133.02 L39.26,144.88 L39.04,156.74 L38.81,202.60 Z"
+                    android:valueTo="M43.11,202.60 L42.88,160.47 L42.66,152.34 L42.51,144.20 L42.47,136.07 L42.51,130.84 L42.56,127.94 L42.60,126.20 L42.64,124.45 L42.69,122.71 L42.74,120.97 L42.79,119.22 L42.85,117.48 L42.90,116.03 L42.96,114.58 L43.01,113.13 L43.06,111.79 L43.11,110.51 L38.81,110.51 L38.86,111.79 L38.91,113.13 L38.96,114.58 L39.02,116.03 L39.07,117.48 L39.13,119.22 L39.18,120.97 L39.23,122.71 L39.28,124.45 L39.32,126.20 L39.36,127.94 L39.41,130.84 L39.45,136.07 L39.41,144.20 L39.26,152.34 L39.04,160.47 L38.81,202.60 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="50"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,160.47 L42.66,152.34 L42.51,144.20 L42.47,136.07 L42.51,130.84 L42.56,127.94 L42.60,126.20 L42.64,124.45 L42.69,122.71 L42.74,120.97 L42.79,119.22 L42.85,117.48 L42.90,116.03 L42.96,114.58 L43.01,113.13 L43.06,111.79 L43.11,110.51 L38.81,110.51 L38.86,111.79 L38.91,113.13 L38.96,114.58 L39.02,116.03 L39.07,117.48 L39.13,119.22 L39.18,120.97 L39.23,122.71 L39.28,124.45 L39.32,126.20 L39.36,127.94 L39.41,130.84 L39.45,136.07 L39.41,144.20 L39.26,152.34 L39.04,160.47 L38.81,202.60 Z"
+                    android:valueTo="M43.11,202.60 L42.88,164.87 L42.66,161.15 L42.51,157.42 L42.47,153.69 L42.51,151.29 L42.56,149.96 L42.60,149.16 L42.64,148.37 L42.69,147.57 L42.74,146.77 L42.79,145.97 L42.85,145.17 L42.90,144.51 L42.96,143.84 L43.01,143.17 L43.06,142.56 L43.11,141.98 L38.81,141.98 L38.86,142.56 L38.91,143.17 L38.96,143.84 L39.02,144.51 L39.07,145.17 L39.13,145.97 L39.18,146.77 L39.23,147.57 L39.28,148.37 L39.32,149.16 L39.36,149.96 L39.41,151.29 L39.45,153.69 L39.41,157.42 L39.26,161.15 L39.04,164.87 L38.81,202.60 Z"
+                    android:valueType="pathType" />
+                <objectAnimator
+                    android:duration="45"
+                    android:interpolator="@android:interpolator/linear"
+                    android:propertyName="pathData"
+                    android:valueFrom="M43.11,202.60 L42.88,164.87 L42.66,161.15 L42.51,157.42 L42.47,153.69 L42.51,151.29 L42.56,149.96 L42.60,149.16 L42.64,148.37 L42.69,147.57 L42.74,146.77 L42.79,145.97 L42.85,145.17 L42.90,144.51 L42.96,143.84 L43.01,143.17 L43.06,142.56 L43.11,141.98 L38.81,141.98 L38.86,142.56 L38.91,143.17 L38.96,143.84 L39.02,144.51 L39.07,145.17 L39.13,145.97 L39.18,146.77 L39.23,147.57 L39.28,148.37 L39.32,149.16 L39.36,149.96 L39.41,151.29 L39.45,153.69 L39.41,157.42 L39.26,161.15 L39.04,164.87 L38.81,202.60 Z"
+                    android:valueTo="M42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L42.56,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 L39.36,208.60 Z"
+                    android:valueType="pathType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="head">
+        <aapt:attr name="android:animation">
+            <set android:ordering="sequentially">
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="65"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="60.72"
+                        android:valueTo="51.38"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="65"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="58.63"
+                        android:valueTo="60.86"
+                        android:valueType="floatType" />
+                </set>
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="60"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="51.38"
+                        android:valueTo="43.46"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="60"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="60.86"
+                        android:valueTo="69.68"
+                        android:valueType="floatType" />
+                </set>
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="55"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="43.46"
+                        android:valueTo="40.96"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="55"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="69.68"
+                        android:valueTo="83.89"
+                        android:valueType="floatType" />
+                </set>
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="55"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="40.96"
+                        android:valueTo="40.96"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="55"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="83.89"
+                        android:valueTo="110.51"
+                        android:valueType="floatType" />
+                </set>
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="50"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="40.96"
+                        android:valueTo="40.96"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="50"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="110.51"
+                        android:valueTo="141.98"
+                        android:valueType="floatType" />
+                </set>
+                <set android:ordering="together">
+                    <objectAnimator
+                        android:duration="45"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateX"
+                        android:valueFrom="40.96"
+                        android:valueTo="40.96"
+                        android:valueType="floatType" />
+                    <objectAnimator
+                        android:duration="45"
+                        android:interpolator="@android:interpolator/linear"
+                        android:propertyName="translateY"
+                        android:valueFrom="141.98"
+                        android:valueTo="208.60"
+                        android:valueType="floatType" />
+                </set>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

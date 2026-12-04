@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -53,6 +54,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import com.metrolist.innertube.models.YTItem
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.SpeedDialItem
@@ -111,12 +115,24 @@ fun undoDial(steps: List<DialStep>, store: DialStore, database: MusicDatabase, s
 @Composable
 fun FlipTile(back: YTItem?, delayMs: Int, modifier: Modifier, backContent: @Composable (YTItem) -> Unit, front: @Composable () -> Unit) {
     // the side that was showing stays drawn while the tile turns back
-    val last = remember { arrayOfNulls<YTItem>(1) }
-    if (back != null) last[0] = back
-    val turn = remember { Animatable(if (back != null) 180f else 0f) }
-    LaunchedEffect(back != null) {
-        delay(delayMs.toLong())
-        turn.animateTo(if (back != null) 180f else 0f, tween(FLIP_MS, easing = FastOutSlowInEasing))
+    var displayedBack by remember { mutableStateOf(back) }
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(back?.id) {
+        if (back == null) {
+            if (turn.value == 0f) return@LaunchedEffect
+            delay(delayMs.toLong())
+            turn.animateTo(0f, tween(FLIP_MS, easing = FastOutSlowInEasing))
+            displayedBack = null
+        } else if (displayedBack != null && displayedBack?.id != back.id && turn.value > 90f) {
+            delay(delayMs.toLong())
+            turn.animateTo(90f, tween(FLIP_MS / 2, easing = FastOutSlowInEasing))
+            displayedBack = back
+            turn.animateTo(180f, tween(FLIP_MS / 2, easing = FastOutSlowInEasing))
+        } else {
+            displayedBack = back
+            delay(delayMs.toLong())
+            turn.animateTo(180f, tween(FLIP_MS, easing = FastOutSlowInEasing))
+        }
     }
     val showBack by remember { derivedStateOf { turn.value > 90f } }
     Box(
@@ -125,7 +141,7 @@ fun FlipTile(back: YTItem?, delayMs: Int, modifier: Modifier, backContent: @Comp
             cameraDistance = 14 * density
         },
     ) {
-        val face = last[0]
+        val face = displayedBack
         if (showBack && face != null) {
             Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { backContent(face) }
         } else {
@@ -239,12 +255,14 @@ fun DiceTile(env: HomeEnv, modifier: Modifier) {
  * again, they turn back. While it's on, it wears a ring and a tick.
  */
 @Composable
-fun MoodTile(env: HomeEnv, mood: DialPanel.Mood, active: Boolean, modifier: Modifier) {
+fun MoodTile(env: HomeEnv, mood: DialPanel.Mood, active: Boolean, loading: Boolean = false, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val homePage by env.viewModel.homePage.collectAsStateWithLifecycle()
+    val hasChips = !homePage?.chips.isNullOrEmpty()
     val title = env.viewModel.resolveMood(mood.title, mood.params)?.title ?: mood.title
     val covers by env.viewModel.moodCovers.collectAsStateWithLifecycle()
     val cover = covers[mood.params ?: mood.title]
-    LaunchedEffect(mood) { env.viewModel.loadMoodCover(mood) }
+    LaunchedEffect(mood, hasChips) { env.viewModel.loadMoodCover(mood) }
     val shape = RoundedCornerShape(DialCornerRadius)
     Box(
         contentAlignment = Alignment.Center,
@@ -256,7 +274,17 @@ fun MoodTile(env: HomeEnv, mood: DialPanel.Mood, active: Boolean, modifier: Modi
                 .background(colors.secondaryContainer),
     ) {
         if (cover != null) {
-            AsyncImage(model = cover.resize(360, 360), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val context = LocalContext.current
+            val request =
+                remember(context, cover) {
+                    ImageRequest.Builder(context)
+                        .data(cover.resize(360, 360))
+                        .size(360, 360)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
+            AsyncImage(model = request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.6f)))))
         }
         Text(
@@ -276,7 +304,11 @@ fun MoodTile(env: HomeEnv, mood: DialPanel.Mood, active: Boolean, modifier: Modi
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(colors.primary),
             ) {
-                Icon(painterResource(R.drawable.done), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(14.dp))
+                if (loading) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = colors.onPrimary, modifier = Modifier.size(12.dp))
+                } else {
+                    Icon(painterResource(R.drawable.done), contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(14.dp))
+                }
             }
         }
     }

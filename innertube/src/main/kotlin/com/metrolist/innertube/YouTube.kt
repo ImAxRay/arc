@@ -75,6 +75,8 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
@@ -482,7 +484,12 @@ object YouTube {
                                 ?.musicResponsiveHeaderRenderer
                                 ?.straplineTextOne
                                 ?.runs
-                                ?.let(PageHelper::extractArtists)
+                                ?.let { runs ->
+                                    // artists without a YouTube Music page come as plain text
+                                    PageHelper.extractArtists(runs).ifEmpty {
+                                        runs.oddElements().mapNotNull { run -> run.text.trim().takeIf { it.isNotEmpty() }?.let { Artist(it, null) } }
+                                    }
+                                }
                                 ?.takeIf { it.isNotEmpty() },
                         year =
                             response.contents.twoColumnBrowseResultsRenderer.tabs
@@ -818,7 +825,7 @@ object YouTube {
     suspend fun artistItems(endpoint: BrowseEndpoint): Result<ArtistItemsPage> =
         runCatching {
             val response = innerTube.browse(WEB_REMIX, endpoint.browseId, endpoint.params).body<BrowseResponse>()
-            val sectionContent =
+            val sections =
                 response.contents
                     ?.singleColumnBrowseResultsRenderer
                     ?.tabs
@@ -827,7 +834,18 @@ object YouTube {
                     ?.content
                     ?.sectionListRenderer
                     ?.contents
-                    ?.firstOrNull()
+                    ?: response.contents
+                        ?.twoColumnBrowseResultsRenderer
+                        ?.secondaryContents
+                        ?.sectionListRenderer
+                        ?.contents
+            val sectionContent =
+                sections?.firstOrNull {
+                    it.gridRenderer != null ||
+                        it.musicCarouselShelfRenderer != null ||
+                        it.musicShelfRenderer != null ||
+                        it.musicPlaylistShelfRenderer != null
+                } ?: sections?.firstOrNull()
 
             val gridRenderer = sectionContent?.gridRenderer
             val musicCarouselShelfRenderer = sectionContent?.musicCarouselShelfRenderer
@@ -2593,13 +2611,17 @@ object YouTube {
             }
 
             Timber.d("[PODCAST_API] newEpisodes SUCCESS: ${episodesList.size} items")
+            val authorSlots = Semaphore(4)
             coroutineScope {
                 episodesList.map { episode ->
                     async {
                         if (episode.artists.isNotEmpty()) return@async episode
-                        val mediaInfo = innerTube.getMediaInfo(episode.id).getOrNull()
-                        if (mediaInfo?.author != null) {
-                            episode.copy(artists = listOf(Artist(mediaInfo.author, mediaInfo.authorId)))
+                        val author =
+                            authorSlots.withPermit {
+                                innerTube.getVideoAuthor(episode.id).getOrNull()
+                            }
+                        if (author != null) {
+                            episode.copy(artists = listOf(Artist(author.first, author.second)))
                         } else episode
                     }
                 }.awaitAll()

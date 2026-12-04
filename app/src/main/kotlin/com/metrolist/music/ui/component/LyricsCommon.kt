@@ -6,8 +6,6 @@
 package com.metrolist.music.ui.component
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -26,7 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.metrolist.music.lyrics.LyricsEntry
+import io.github.imaxray.arc.lyrics.LyricsEntry
 
 sealed class LyricsListItem {
     data class Line(val index: Int, val entry: LyricsEntry) : LyricsListItem()
@@ -39,12 +37,65 @@ sealed class LyricsListItem {
     ) : LyricsListItem()
 }
 
+/**
+ * Maps a raw [lines] index to the anchor item in [items]. Blank LRC separator lines with short gaps
+ * are omitted from [items], so falling back to the preceding visible item keeps the scroll in place
+ * instead of snapping back to index 0 (the top of the lyrics).
+ */
+internal fun resolveActiveLyricsListIndex(items: List<LyricsListItem>, lineIndex: Int): Int {
+    if (items.isEmpty()) return 0
+    val exact =
+        items.indexOfFirst {
+            (it is LyricsListItem.Line && it.index == lineIndex) ||
+                (it is LyricsListItem.Indicator && it.afterLineIndex == lineIndex)
+        }
+    if (exact != -1) return exact
+    val preceding =
+        items.indexOfLast {
+            when (it) {
+                is LyricsListItem.Line -> it.index < lineIndex
+                is LyricsListItem.Indicator -> it.afterLineIndex < lineIndex
+            }
+        }
+    return preceding.coerceAtLeast(0)
+}
+
+/**
+ * Returns `(startMs, endMs, nextListIndex)` for passive lyric drift from [activeListIndex] to the
+ * next visible non-background item in [items], skipping blank lines omitted from [items].
+ */
+internal fun resolveLyricsDriftTarget(
+    items: List<LyricsListItem>,
+    activeListIndex: Int,
+): Triple<Long, Long, Int>? {
+    val current = items.getOrNull(activeListIndex) ?: return null
+    val currentLineIndex = (current as? LyricsListItem.Line)?.index
+    val startMs =
+        when (current) {
+            is LyricsListItem.Line -> current.entry.time
+            is LyricsListItem.Indicator -> current.gapStartMs
+        }
+    val nextListIndex =
+        (activeListIndex + 1 until items.size).firstOrNull { idx ->
+            when (val item = items[idx]) {
+                is LyricsListItem.Line -> !item.entry.isBackground
+                is LyricsListItem.Indicator -> item.afterLineIndex != currentLineIndex
+            }
+        } ?: return null
+    val endMs =
+        when (val next = items[nextListIndex]) {
+            is LyricsListItem.Line -> next.entry.time
+            is LyricsListItem.Indicator -> next.gapStartMs
+        }
+    return Triple(startMs, endMs, nextListIndex)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun IntervalIndicator(
     gapStartMs: Long,
     gapEndMs: Long,
-    currentPositionMs: Long,
+    currentPositionMs: () -> Long,
     visible: Boolean,
     color: Color,
     modifier: Modifier = Modifier
@@ -65,15 +116,12 @@ internal fun IntervalIndicator(
     val density = LocalDensity.current
     val targetHeightDp = 72.dp
 
-    val progress = if (gapEndMs > gapStartMs) {
-        ((currentPositionMs - gapStartMs).toFloat() / (gapEndMs - gapStartMs).toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        animationSpec = tween(durationMillis = 100, easing = LinearEasing),
-        label = "intervalProgress"
-    )
+    // read while drawing: the position changes every frame
+    val progress = {
+        if (gapEndMs > gapStartMs) {
+            ((currentPositionMs() - gapStartMs).toFloat() / (gapEndMs - gapStartMs).toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
 
     Box(
         modifier = modifier
@@ -86,7 +134,7 @@ internal fun IntervalIndicator(
         contentAlignment = Alignment.Center
     ) {
         CircularWavyProgressIndicator(
-            progress = { animatedProgress },
+            progress = progress,
             modifier = Modifier
                 .size(36.dp)
                 .alpha(alpha.value),

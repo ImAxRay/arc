@@ -8,8 +8,9 @@ package com.metrolist.music.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.metrolist.music.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
-import com.metrolist.music.lyrics.LyricsEntry
-import com.metrolist.music.lyrics.LyricsUtils
+import io.github.imaxray.arc.lyrics.LyricsEntry
+import com.metrolist.music.lyrics.JapaneseDictionary
+import io.github.imaxray.arc.lyrics.LyricsUtils
 import com.metrolist.music.ui.component.LyricsListItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -23,7 +24,7 @@ import kotlinx.coroutines.withContext
 @HiltViewModel
 class LyricsViewModel @Inject constructor() : ViewModel() {
     companion object {
-        private val timestampRegex = Regex("\\[\\d{1,2}:\\d{2}")
+        private val timestampRegex = Regex("\\[\\d+:\\d{2}")
     }
 
     private var processJob: kotlinx.coroutines.Job? = null
@@ -75,7 +76,8 @@ class LyricsViewModel @Inject constructor() : ViewModel() {
                             text = lyrics,
                             line = entry.text,
                             enabledLanguages = enabledLanguages,
-                            romanizeCyrillicByLine = romanizeCyrillicByLine
+                            romanizeCyrillicByLine = romanizeCyrillicByLine,
+                            japaneseTokenizer = JapaneseDictionary::tokenizer,
                         )
                     }
                 }
@@ -95,8 +97,9 @@ class LyricsViewModel @Inject constructor() : ViewModel() {
             }
             if (showIntervalIndicator && i < lines.size - 1) {
                 val nextStart = lines[i + 1].time
-                val currentEnd = if (!entry.words.isNullOrEmpty()) {
-                    (entry.words.last().endTime * 1000).toLong()
+                val words = entry.words
+                val currentEnd = if (!words.isNullOrEmpty()) {
+                    (words.last().endTime * 1000).toLong()
                 } else if (entry.text.isBlank()) {
                     entry.time
                 } else {

@@ -50,15 +50,25 @@ import com.metrolist.music.utils.NetworkConnectivityObserver
 import com.metrolist.music.utils.SyncUtils
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.safeDataStoreEdit
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.metrolist.music.ui.utils.resize
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import kotlinx.coroutines.coroutineScope
@@ -189,6 +199,45 @@ internal fun decodeDialCache(text: String): List<YTItem> =
 
 /** Cached speed dial; a backup restore deletes it so the old library's tiles never show. */
 const val HOME_DIAL_FILE = "arc-home-dial.json"
+
+/** Cached speed dial mood mixes by mood key, so mood tiles and flips are instant after a restart. */
+const val HOME_DIAL_MOODS_FILE = "arc-home-dial-moods.json"
+
+@Serializable
+private data class CachedMoodMix(
+    val item: SpeedDialItem,
+    val playEndpoint: WatchEndpoint? = null,
+)
+
+internal fun encodeDialMoodCache(moods: Map<String, List<YTItem>>): String =
+    dialCacheJson.encodeToString(
+        MapSerializer(String.serializer(), ListSerializer(CachedMoodMix.serializer())),
+        moods.mapValues { (_, items) ->
+            items.filterNot { it is PodcastItem || it is EpisodeItem }.map { item ->
+                CachedMoodMix(
+                    item = SpeedDialItem.fromYTItem(item),
+                    playEndpoint = (item as? PlaylistItem)?.playEndpoint,
+                )
+            }
+        },
+    )
+
+internal fun decodeDialMoodCache(text: String): Map<String, List<YTItem>> =
+    runCatching {
+        dialCacheJson.decodeFromString(
+            MapSerializer(String.serializer(), ListSerializer(CachedMoodMix.serializer())),
+            text,
+        ).mapValues { (_, entries) ->
+            entries.map { cached ->
+                val item = cached.item.toYTItem()
+                if (item is PlaylistItem && cached.playEndpoint != null) {
+                    item.copy(playEndpoint = cached.playEndpoint)
+                } else {
+                    item
+                }
+            }
+        }.filterValues { it.isNotEmpty() }
+    }.getOrDefault(emptyMap())
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -442,8 +491,8 @@ class HomeViewModel @Inject constructor(
         }
     }
     private suspend fun getDailyDiscover() {
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+        val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
+        val hideExplicit = context.dataStore.data.first()[HideExplicitKey] ?: false
         // own files have no YouTube id, so they can't seed related songs
         val likedSongs = database.likedSongsByCreateDateAsc().first().filterNot { it.song.isLocal }
         // few online likes: the most played online songs seed the rest
@@ -493,15 +542,34 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun getQuickPicks() {
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+        val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
         val relatedSongs = database.quickPicks().first().filterVideoSongs(hideVideoSongs)
-        val forgotten = database.forgottenFavorites().first().filterVideoSongs(hideVideoSongs).take(8)
+            .filterNot { com.metrolist.music.arc.SongTriage.isLeftOut(context, it) }
+        val forgotten = database.forgottenFavorites().first().filterVideoSongs(hideVideoSongs)
+            .filterNot { com.metrolist.music.arc.SongTriage.isLeftOut(context, it) }
+            .take(8)
+
+        // Gently surface up to 3 kept ("In") local/Drive songs in Quick Picks without pushing them into queues,
+        // favoring tracks that match recently listened artists or haven't been played much yet.
+        val keptOwn = com.metrolist.music.arc.SongTriage.keptOwnSongs(context, database)
+        val keptPicks =
+            if (keptOwn.isNotEmpty()) {
+                val recentArtistIds =
+                    (relatedSongs + forgotten)
+                        .flatMap { s -> s.artists.map { it.id } }
+                        .toHashSet()
+                val (artistMatched, otherKept) = keptOwn.partition { s -> s.artists.any { it.id in recentArtistIds } }
+                val ordered = artistMatched.shuffled() + otherKept.sortedBy { it.song.totalPlayTime }.take(12).shuffled()
+                ordered.take(3)
+            } else {
+                emptyList()
+            }
 
         // Get similar songs from YouTube based on recent listening
         val recentSong = database.latestEvent().first()?.song
         val ytSimilarSongs = mutableListOf<Song>()
 
-        if (recentSong != null) {
+        if (recentSong != null && !recentSong.song.isLocal) {
             val endpoint = YouTube.next(WatchEndpoint(videoId = recentSong.id)).getOrNull()?.relatedEndpoint
             if (endpoint != null) {
                 YouTube.related(endpoint).onSuccess { page ->
@@ -518,7 +586,7 @@ class HomeViewModel @Inject constructor(
         }
 
         // Combine all sources and remove duplicates
-        val combined = (relatedSongs + forgotten + ytSimilarSongs)
+        val combined = (relatedSongs + forgotten + ytSimilarSongs + keptPicks)
             .distinctBy { it.id }
             .shuffled()
             .take(20)
@@ -610,9 +678,9 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun load() {
         isLoading.value = true
-        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val hideExplicit = context.dataStore.data.first()[HideExplicitKey] ?: false
+        val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
+        val hideYoutubeShorts = context.dataStore.data.first()[HideYoutubeShortsKey] ?: false
         val fromTimeStamp = LocalDateTime.now().minusWeeks(2)
 
         // Phase 1: Load essential sections in parallel — local DB (fast) + YouTube home page.
@@ -625,6 +693,7 @@ class HomeViewModel @Inject constructor(
             launch(Dispatchers.IO) {
                 // the query needs a month of history; until it finds enough, liked songs not heard in two weeks fill in
                 val found = database.forgottenFavorites().first()
+                    .filterNot { com.metrolist.music.arc.SongTriage.isLeftOut(context, it) }
                 val forgotten =
                     if (found.size >= MIN_PICKS) found
                     else {
@@ -636,7 +705,9 @@ class HomeViewModel @Inject constructor(
 
             launch(Dispatchers.IO) {
                 val songs = database.mostPlayedSongs(fromTimeStamp = fromTimeStamp, limit = 15, offset = 5, toTimeStamp = LocalDateTime.now()).first()
-                    .filterVideoSongs(hideVideoSongs).shuffled().take(10)
+                    .filterVideoSongs(hideVideoSongs)
+                    .filterNot { com.metrolist.music.arc.SongTriage.isLeftOut(context, it) }
+                    .shuffled().take(10)
                 val albums = database.mostPlayedAlbums(fromTimeStamp, limit = 8, offset = 2).first()
                     .filter { it.album.thumbnailUrl != null }.shuffled().take(5)
                 val artists = database.mostPlayedArtists(fromTimeStamp).first()
@@ -785,9 +856,9 @@ class HomeViewModel @Inject constructor(
 
     /** One mood's mixes: its page's Mixed for you, else the page's first row of playlists. */
     private suspend fun moodMixes(params: String?): List<YTItem> {
-        val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-        val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val hideExplicit = context.dataStore.data.first()[HideExplicitKey] ?: false
+        val hideVideoSongs = context.dataStore.data.first()[HideVideoSongsKey] ?: false
+        val hideYoutubeShorts = context.dataStore.data.first()[HideYoutubeShortsKey] ?: false
         var page = YouTube.home(params = params).getOrNull()
         val sections = page?.sections.orEmpty().toMutableList()
         fun mixed() = sections.firstOrNull { it.endpoint?.browseId == "FEmusic_mixed_for_you" }
@@ -821,29 +892,109 @@ class HomeViewModel @Inject constructor(
     /** First mix cover per dial mood, by [moodKey], for the mood's own tile. */
     val moodCovers = MutableStateFlow<Map<String, String>>(emptyMap())
     private val dialMoodCache = java.util.concurrent.ConcurrentHashMap<String, List<YTItem>>()
+    private val dialMoodsCacheFile = File(context.filesDir, HOME_DIAL_MOODS_FILE)
+    private val dialMoodsCacheLoaded = CompletableDeferred<Unit>()
+    private val cookieReady = CompletableDeferred<Unit>()
+    private var dialMoodsCacheJob: Job? = null
+    private val inFlightDialMoods = java.util.concurrent.ConcurrentHashMap<String, Deferred<List<YTItem>>>()
 
     private fun moodKey(mood: DialPanel.Mood) = mood.params ?: mood.title
 
-    /** A dial mood's mixes, fetched once per session (empty answers aren't kept, so it tries again later). */
-    private suspend fun fetchDialMood(mood: DialPanel.Mood): List<YTItem> =
-        dialMoodCache[moodKey(mood)] ?: moodMixes(resolveMood(mood.title, mood.params)?.endpoint?.params ?: mood.params).also {
-            if (it.isNotEmpty()) dialMoodCache[moodKey(mood)] = it
+    private fun saveDialMoodCache() {
+        dialMoodsCacheJob?.cancel()
+        dialMoodsCacheJob =
+            viewModelScope.launch(Dispatchers.IO) {
+                delay(500L)
+                val snapshot = dialMoodCache.toMap()
+                if (snapshot.isEmpty()) return@launch
+                val part = File(dialMoodsCacheFile.path + ".part")
+                runCatching {
+                    part.writeText(encodeDialMoodCache(snapshot))
+                    part.renameTo(dialMoodsCacheFile)
+                }
+            }
+    }
+
+    private fun prefetchMoodCovers(items: List<YTItem>) {
+        val loader = context.imageLoader
+        items.firstNotNullOfOrNull { it.thumbnail }?.let { cover ->
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(cover.resize(360, 360))
+                    .size(360, 360)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build(),
+            )
         }
+        items.take(8).forEach { mix ->
+            val url = mix.thumbnail ?: return@forEach
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url.resize(200, 200))
+                    .size(200, 200)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build(),
+            )
+        }
+    }
+
+    /** A dial mood's mixes, cached on disk and deduplicated across concurrent cover/tap requests. */
+    private suspend fun fetchDialMood(mood: DialPanel.Mood, forceRefresh: Boolean = false): List<YTItem> {
+        dialMoodsCacheLoaded.await()
+        val key = moodKey(mood)
+        if (!forceRefresh) dialMoodCache[key]?.let { return it }
+        val deferred =
+            inFlightDialMoods.computeIfAbsent(key) {
+                viewModelScope.async(Dispatchers.IO) {
+                    try {
+                        cookieReady.await()
+                        val params = resolveMood(mood.title, mood.params)?.endpoint?.params ?: mood.params
+                        moodMixes(params).also {
+                            if (it.isNotEmpty()) {
+                                dialMoodCache[key] = it
+                                saveDialMoodCache()
+                                prefetchMoodCovers(it)
+                                it.firstNotNullOfOrNull { item -> item.thumbnail }?.let { cover ->
+                                    moodCovers.update { map -> map + (key to cover) }
+                                }
+                            }
+                        }
+                    } finally {
+                        inFlightDialMoods.remove(key)
+                    }
+                }
+            }
+        return deferred.await()
+    }
 
     fun loadMoodCover(mood: DialPanel.Mood) {
-        if (moodKey(mood) in moodCovers.value) return
+        val key = moodKey(mood)
+        if (key in moodCovers.value) return
+        dialMoodCache[key]?.firstNotNullOfOrNull { it.thumbnail }?.let { cachedCover ->
+            moodCovers.update { it + (key to cachedCover) }
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val cover = fetchDialMood(mood).firstNotNullOfOrNull { it.thumbnail } ?: return@launch
-            moodCovers.value += moodKey(mood) to cover
+            moodCovers.update { it + (key to cover) }
         }
     }
 
     fun toggleDialMood(mood: DialPanel.Mood) {
-        dialMoodMixes.value = null
         if (dialMood.value == mood) {
             dialMood.value = null
+            dialMoodMixes.value = null
             return
         }
+        val cached = dialMoodCache[moodKey(mood)]
+        if (cached != null) {
+            dialMood.value = mood
+            dialMoodMixes.value = cached
+            return
+        }
+        dialMoodMixes.value = null
         dialMood.value = mood
         viewModelScope.launch(Dispatchers.IO) {
             val mixes = fetchDialMood(mood)
@@ -882,7 +1033,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun loadAccountPlaylists() {
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
+        val hideYoutubeShorts = context.dataStore.data.first()[HideYoutubeShortsKey] ?: false
         YouTube.library("FEmusic_liked_playlists").completed().onSuccess {
             accountPlaylists.value = it.items.filterIsInstance<PlaylistItem>()
                 .filterOutNulls()
@@ -909,7 +1060,15 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             selectedChip.value?.let { launch { loadChip(it) } }
             load()
-            if (fromUser) dialGeneration.value++
+            if (fromUser) {
+                dialGeneration.value++
+                dialMood.value?.let { activeMood ->
+                    launch {
+                        val fresh = fetchDialMood(activeMood, forceRefresh = true)
+                        if (dialMood.value == activeMood && fresh.isNotEmpty()) dialMoodMixes.value = fresh
+                    }
+                }
+            }
             isRefreshing.value = false
         }
         // Run sync when user manually refreshes
@@ -930,6 +1089,22 @@ class HomeViewModel @Inject constructor(
                 dialShown = cached
                 dialBuiltFor = 1
                 dialGeneration.value = 1
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val cachedMoods = if (dialMoodsCacheFile.exists()) decodeDialMoodCache(dialMoodsCacheFile.readText()) else emptyMap()
+                if (cachedMoods.isNotEmpty()) {
+                    dialMoodCache.putAll(cachedMoods)
+                    val covers =
+                        cachedMoods.mapNotNull { (key, items) ->
+                            items.firstNotNullOfOrNull { it.thumbnail }?.let { key to it }
+                        }.toMap()
+                    if (covers.isNotEmpty()) moodCovers.update { covers + it }
+                    cachedMoods.values.forEach { prefetchMoodCovers(it) }
+                }
+            } finally {
+                dialMoodsCacheLoaded.complete(Unit)
             }
         }
         // a slow network must not keep the dial a skeleton
@@ -982,9 +1157,11 @@ class HomeViewModel @Inject constructor(
                 .collect { (cookie, savedAccountName) ->
                     if (!cookie.isNullOrEmpty()) {
                         YouTube.cookie = cookie
+                        cookieReady.complete(Unit)
                         accountName.value = savedAccountName.orEmpty().ifBlank { "Guest" }
                         loadAccountInfo()
                     } else {
+                        cookieReady.complete(Unit)
                         accountName.value = "Guest"
                         accountImageUrl.value = null
                         accountPlaylists.value = null

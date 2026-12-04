@@ -37,8 +37,10 @@ import com.metrolist.music.di.DownloadCache
 import com.metrolist.music.di.PlayerCache
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.music.utils.ArcHttp
 import com.metrolist.music.utils.InnerTubeXPlayer
 import com.metrolist.music.utils.enumPreference
+import io.github.imaxray.arc.playback.DownloadBatchTracker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -46,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -54,10 +57,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.IOException
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,7 +80,7 @@ constructor(
     private val downloadQuality by enumPreference(context, AudioQualityDownloadKey, AudioQuality.HIGH)
     private val songUrlCache = StreamUrlCache()
     private val streamHttpClient =
-        OkHttpClient.Builder()
+        ArcHttp.newBuilder()
             .proxy(YouTube.proxy)
             .proxyAuthenticator { _, response ->
                 YouTube.proxyAuth?.let { auth ->
@@ -89,8 +92,13 @@ constructor(
             .build()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val downloadPreparations = Semaphore(3)
+    private val downloadPreparations = Semaphore(4)
+    private val artworkPrefetches = Semaphore(2)
+    private val removedDuringInit = ConcurrentHashMap.newKeySet<String>()
+    @Volatile
+    private var initialLoadDone = false
 
+    internal val batchTracker = DownloadBatchTracker()
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
 
     private val dataSourceFactory =
@@ -255,6 +263,17 @@ constructor(
                             songUrlCache.invalidate(download.request.id)
                         }
 
+                        when (download.state) {
+                            Download.STATE_QUEUED,
+                            Download.STATE_DOWNLOADING,
+                            Download.STATE_RESTARTING -> batchTracker.onActive(download.request.id)
+                            Download.STATE_COMPLETED -> batchTracker.onCompleted(download.request.id)
+                            Download.STATE_FAILED -> batchTracker.onFailed(download.request.id)
+                            Download.STATE_STOPPED,
+                            Download.STATE_REMOVING -> batchTracker.drop(download.request.id)
+                        }
+                        batchTracker.resetIfFinished(downloadManager.currentDownloads.isNotEmpty())
+
                         downloads.update { map ->
                             map.toMutableMap().apply {
                                 set(download.request.id, download)
@@ -284,33 +303,64 @@ constructor(
                     ) {
                         val downloadId = download.request.id
                         songUrlCache.invalidate(downloadId)
-
-                        runCatching {
-                            database.updateDownloadedInfo(downloadId, false, null)
-                        }.onSuccess {
-                            downloads.update { map ->
-                                map.toMutableMap().apply {
-                                    remove(downloadId)
-                                }
-                            }
-                            Timber.tag(TAG).d("Successfully removed download $downloadId from in-memory map")
-                        }.onFailure { error ->
-                            Timber.tag(TAG).e(error, "Failed to update database for removed download $downloadId, keeping in-memory entry")
+                        batchTracker.drop(downloadId)
+                        batchTracker.resetIfFinished(downloadManager.currentDownloads.isNotEmpty())
+                        if (!initialLoadDone) {
+                            removedDuringInit.add(downloadId)
                         }
+
+                        scope.launch {
+                            runCatching {
+                                database.updateDownloadedInfo(downloadId, false, null)
+                            }.onSuccess {
+                                downloads.update { map ->
+                                    map.toMutableMap().apply {
+                                        remove(downloadId)
+                                    }
+                                }
+                                Timber.tag(TAG).d("Successfully removed download $downloadId from in-memory map")
+                            }.onFailure { error ->
+                                Timber.tag(TAG).e(error, "Failed to update database for removed download $downloadId, keeping in-memory entry")
+                            }
+                        }
+                    }
+
+                    override fun onIdle(downloadManager: DownloadManager) {
+                        batchTracker.resetIfFinished(downloadManager.currentDownloads.isNotEmpty())
                     }
                 }
             )
         }
 
     init {
-        val result = mutableMapOf<String, Download>()
-        downloadManager.downloadIndex.getDownloads().use { cursor ->
-            while (cursor.moveToNext()) {
-                result[cursor.download.request.id] = cursor.download
-            }
-        }
-        downloads.value = result
         scope.launch {
+            val result = mutableMapOf<String, Download>()
+            runCatching {
+                downloadManager.downloadIndex.getDownloads().use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val download = cursor.download
+                        result[download.request.id] = download
+                        if (download.state == Download.STATE_QUEUED ||
+                            download.state == Download.STATE_DOWNLOADING ||
+                            download.state == Download.STATE_RESTARTING
+                        ) {
+                            batchTracker.onActive(download.request.id)
+                        }
+                    }
+                }
+            }.onFailure { error ->
+                Timber.tag(TAG).e(error, "Failed to load initial download index")
+            }
+            downloads.update { current ->
+                buildMap(result.size + current.size) {
+                    result.forEach { (id, download) ->
+                        if (id !in removedDuringInit) put(id, download)
+                    }
+                    putAll(current)
+                }
+            }
+            initialLoadDone = true
+            removedDuringInit.clear()
             result.values
                 .filter { it.state == Download.STATE_COMPLETED }
                 .forEach { removeFromPlayerCache(it.request.id) }
@@ -324,55 +374,75 @@ constructor(
     fun download(song: SongItem) = download(song.toMediaMetadata())
 
     fun download(mediaMetadata: MediaMetadata) {
-        scope.launch {
-            downloadPreparations.withPermit {
-                if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) return@withPermit
+        if (com.metrolist.music.arc.isOwnFile(mediaMetadata.id)) return
+        if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) return
+        batchTracker.track(mediaMetadata.id)
 
-                mediaMetadata.album?.let { album ->
-                    if (database.albumEntity(album.id) == null) {
-                        database.insert(
-                            AlbumEntity(
-                                id = album.id,
-                                title = album.title,
-                                thumbnailUrl = mediaMetadata.thumbnailUrl,
-                                songCount = 0,
-                                duration = 0,
-                            ),
+        scope.launch {
+            val albumArtwork =
+                downloadPreparations.withPermit {
+                    if (!shouldPrepareDownload(downloads.value[mediaMetadata.id]?.state)) {
+                        batchTracker.drop(mediaMetadata.id)
+                        return@withPermit null
+                    }
+
+                    mediaMetadata.album?.let { album ->
+                        if (database.albumEntity(album.id) == null) {
+                            database.insert(
+                                AlbumEntity(
+                                    id = album.id,
+                                    title = album.title,
+                                    thumbnailUrl = mediaMetadata.thumbnailUrl,
+                                    songCount = 0,
+                                    duration = 0,
+                                ),
+                            )
+                        }
+                    }
+
+                    val existing = database.getSongByIdBlocking(mediaMetadata.id)
+                    if (existing == null) {
+                        database.insert(mediaMetadata)
+                    } else {
+                        database.update(
+                            existing,
+                            mediaMetadata,
+                            overwriteTitle = false,
+                            overwriteArtists = false,
                         )
                     }
-                }
 
-                val existing = database.getSongByIdBlocking(mediaMetadata.id)
-                if (existing == null) {
-                    database.insert(mediaMetadata)
-                } else {
-                    database.update(
-                        existing,
-                        mediaMetadata,
-                        overwriteTitle = false,
-                        overwriteArtists = false,
-                    )
-                }
+                    if (!shouldPrepareDownload(downloadManager.downloadIndex.getDownload(mediaMetadata.id)?.state)) {
+                        batchTracker.drop(mediaMetadata.id)
+                        return@withPermit null
+                    }
 
-                if (!shouldPrepareDownload(downloadManager.downloadIndex.getDownload(mediaMetadata.id)?.state)) {
-                    return@withPermit
-                }
+                    val request =
+                        DownloadRequest
+                            .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
+                            .setCustomCacheKey(mediaMetadata.id)
+                            .setData(mediaMetadata.title.toByteArray())
+                            .build()
+                    runCatching {
+                        DownloadService.sendAddDownload(
+                            context,
+                            ExoDownloadService::class.java,
+                            request,
+                            false,
+                        )
+                    }.onFailure { error ->
+                        batchTracker.drop(mediaMetadata.id)
+                        Timber.tag(TAG).w(error, "Failed to queue download for ${mediaMetadata.id}")
+                        return@withPermit null
+                    }
 
-                val request =
-                    DownloadRequest
-                        .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
-                        .setCustomCacheKey(mediaMetadata.id)
-                        .setData(mediaMetadata.title.toByteArray())
-                        .build()
-                DownloadService.sendAddDownload(
-                    context,
-                    ExoDownloadService::class.java,
-                    request,
-                    false,
-                )
+                    database.getSongByIdBlocking(mediaMetadata.id)?.album?.thumbnailUrl ?: ""
+                } ?: return@launch
 
-                val albumArtwork = database.getSongByIdBlocking(mediaMetadata.id)?.album?.thumbnailUrl
-                downloadArtworkUrls(mediaMetadata.thumbnailUrl, albumArtwork).forEach { artworkUrl ->
+            val artworkUrls = downloadArtworkUrls(mediaMetadata.thumbnailUrl, albumArtwork.ifBlank { null })
+            if (artworkUrls.isEmpty()) return@launch
+            artworkPrefetches.withPermit {
+                artworkUrls.forEach { artworkUrl ->
                     runCatching {
                         context.imageLoader.execute(
                             ImageRequest
@@ -391,9 +461,12 @@ constructor(
 
     fun download(songId: String) {
         scope.launch {
-            database.getSongByIdBlocking(songId)?.let { song ->
-                download(song)
-            }
+            val song =
+                database.getSongByIdBlocking(songId) ?: run {
+                    delay(100)
+                    database.getSongByIdBlocking(songId)
+                }
+            song?.let { download(it) }
         }
     }
 

@@ -95,6 +95,7 @@ class ListenTogetherManager
 
         private var playerConnection: PlayerConnection? = null
         private var eventCollectorJob: Job? = null
+        private var roleCollectorJob: Job? = null
         private var queueObserverJob: Job? = null
         private var volumeObserverJob: Job? = null
         private var playerListenerRegistered = false
@@ -398,8 +399,10 @@ class ListenTogetherManager
                 }
 
             // Role change listener
-            scope.launch {
-                role.collect { newRole ->
+            roleCollectorJob?.cancel()
+            roleCollectorJob =
+                scope.launch {
+                    role.collect { newRole ->
                     try {
                         val previousRole = lastRole
                         lastRole = newRole

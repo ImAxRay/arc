@@ -101,7 +101,7 @@ fun SpeedDialModule(env: HomeEnv) {
     val continueId = env.mediaMetadata.value?.id ?: continueSong?.id
     // The Continue tile's song isn't repeated in the grid, judged once per dial: a tile tapped later stays put, lit as playing.
     val preview = LocalModulePreview.current
-    if (env.viewModel.dialHiddenId == null && !preview) env.viewModel.dialHiddenId = continueId
+    SideEffect { if (env.viewModel.dialHiddenId == null && !preview) env.viewModel.dialHiddenId = continueId }
 
     val targetItemSize = 160.dp
     val availableWidth = env.width - 32.dp
@@ -116,8 +116,11 @@ fun SpeedDialModule(env: HomeEnv) {
     val itemWidth = availableWidth / columns
     val cellPx = with(LocalDensity.current) { itemWidth.toPx() }
 
-    val panels = storedPanels ?: remember(columns, rows) { defaultDialPanels(columns, rows) }
-    val sizes = if (storedPanels != null) storedSizes else remember(columns, rows) { defaultDialSizes(columns, rows) }
+    // remembered on every pass: a remember behind ?: or if shifts the state below it when the stored layout loads
+    val defaultPanels = remember(columns, rows) { defaultDialPanels(columns, rows) }
+    val defaultSizes = remember(columns, rows) { defaultDialSizes(columns, rows) }
+    val panels = storedPanels ?: defaultPanels
+    val sizes = if (storedPanels != null) storedSizes else defaultSizes
     val hasContinue = DialPanel.Continue in panels.values
     val hiddenId = (env.viewModel.dialHiddenId ?: continueId).takeIf { hasContinue }
     val byId = remember(dialItems) { dialItems.associateBy { it.id } }
@@ -129,14 +132,21 @@ fun SpeedDialModule(env: HomeEnv) {
     val livePanels = remember(panels, byId) { panels.filterValues { it !is DialPanel.Item || it.id in byId } }
 
     val big = rows >= 3 && columns >= 3
-    val pages = (0 until 3).map { dialPageSlots(it, columns, rows, big, livePanels, continueTile = continueId != null, sizes = sizes) }
-    val capacities = pages.map { page -> page.count { it.panel == null } }
+    val hasContinueTile = continueId != null
+    val pages = remember(columns, rows, big, livePanels, hasContinueTile, sizes) {
+        (0 until 3).map { dialPageSlots(it, columns, rows, big, livePanels, continueTile = hasContinueTile, sizes = sizes) }
+    }
+    val capacities = remember(pages) { pages.map { page -> page.count { it.panel == null } } }
     // only whole pages, at most three; a half-empty last page looks broken; pages holding panels always show
     // a val, so the pager's page count lambda stays the same object; a captured var made a new one each composition,
     // and the pager re-reading it recomposed the dial every frame
-    val panelPages = livePanels.keys.filter { it.row < rows && it.col < columns }.maxOfOrNull { it.page + 1 } ?: 1
-    val pageCount = maxOf(panelPages, (1 until pages.size).takeWhile { capacities.take(it + 1).sum() <= allItems.size }.lastOrNull()?.plus(1) ?: 1).coerceAtMost(pages.size)
-    val pageStarts = capacities.runningFold(0) { sum, c -> sum + c }
+    val panelPages = remember(livePanels, rows, columns) {
+        livePanels.keys.filter { it.row < rows && it.col < columns }.maxOfOrNull { it.page + 1 } ?: 1
+    }
+    val pageCount = remember(panelPages, pages.size, capacities, allItems.size) {
+        maxOf(panelPages, (1 until pages.size).takeWhile { capacities.take(it + 1).sum() <= allItems.size }.lastOrNull()?.plus(1) ?: 1).coerceAtMost(pages.size)
+    }
+    val pageStarts = remember(capacities) { capacities.runningFold(0) { sum, c -> sum + c } }
     // while editing, all three pages show, so a tile can be carried to an empty one
     val shownPages = if (edit != null) pages.size else pageCount
     val pagerState = rememberPagerState(pageCount = { shownPages })
@@ -219,7 +229,7 @@ fun SpeedDialModule(env: HomeEnv) {
             DialPanel.Dice -> Box(modifier) { DiceTile(env, Modifier) }
             DialPanel.Radio -> Box(modifier) { SpeedDialShortcut(icon = R.drawable.radio, label = null, onClick = { playDiscoverRadio(env, radioSeeds) }) }
             DialPanel.Moods -> Box(modifier) { SpeedDialShortcut(icon = R.drawable.discover_tune, label = null, onClick = { env.navController.navigate("mood_and_genres") }) }
-            is DialPanel.Mood -> Box(modifier) { MoodTile(env, panel, active = dialMood == panel, modifier = Modifier) }
+            is DialPanel.Mood -> Box(modifier) { MoodTile(env, panel, active = dialMood == panel, loading = dialMood == panel && moodMixes == null, modifier = Modifier) }
             DialPanel.Plus -> {
                 var showCreatePlaylist by remember { mutableStateOf(false) }
                 if (showCreatePlaylist) CreatePlaylistDialog(onDismiss = { showCreatePlaylist = false })
@@ -290,7 +300,9 @@ fun SpeedDialModule(env: HomeEnv) {
             beyondViewportPageCount = if (edit != null) pages.size else 0,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            val pageItems = allItems.drop(pageStarts[page]).take(capacities[page])
+            val pageItems = remember(allItems, pageStarts, capacities, page) {
+                allItems.drop(pageStarts[page]).take(capacities[page])
+            }
             var next = 0
             // a switched-on mood here turns the tiles nearest it into its mixes, nearest first; Continue stays
             val moodSlot = pages[page].firstOrNull { dialMood != null && it.panel == dialMood }
@@ -342,6 +354,8 @@ fun SpeedDialModule(env: HomeEnv) {
                                                     isActive = env.isActive(mixItem.id),
                                                     isPlaying = env.isPlaying.value,
                                                     thumbnailSize = if (slot.span > 1) 544 else 200,
+                                                    // mix covers carry their own name
+                                                    showName = false,
                                                     modifier = Modifier.homeTile(onClick = { playMix(env, mixItem) }, onLongClick = { env.showYtItemMenu(mixItem) }, cover = mixItem.thumbnail, glowCorner = DialCornerRadius).fillMaxSize(),
                                                 )
                                             }
@@ -489,7 +503,7 @@ fun SpeedDialModule(env: HomeEnv) {
 private fun playMix(env: HomeEnv, mix: YTItem) {
     if (env.isListenTogetherGuest) return env.openYtItem(mix)
     Usage.homeTap(Usage.listKey(mix.id), mix.title)
-    env.playerConnection.playQueue(YouTubeQueue((mix as? PlaylistItem)?.playEndpoint ?: WatchEndpoint(playlistId = mix.id)))
+    env.playerConnection.playQueue(YouTubeQueue((mix as? PlaylistItem)?.playEndpoint ?: WatchEndpoint(playlistId = mix.id.removePrefix("VL"))))
 }
 
 /** A tile being dragged in dial edit: where it came from and what it shows. */

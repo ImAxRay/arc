@@ -389,7 +389,7 @@ fun LastFMSettings(
                         )
                     },
                     enabled = isLoggedIn,
-                    icon = painterResource(R.drawable.media3_icon_thumb_up_unfilled)
+                    icon = painterResource(androidx.media3.session.R.drawable.media3_icon_thumb_up_unfilled)
                 )
             )
         )

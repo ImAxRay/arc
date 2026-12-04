@@ -84,6 +84,51 @@ class MusicDatabase(
             block(this@MusicDatabase)
         }
 
+    /**
+     * Atomically reads the latest row inside the serialized transaction executor and flips its
+     * liked state, avoiding stale Compose/Flow snapshots and OnConflictStrategy.IGNORE drops.
+     */
+    fun toggleSongLikeAtomic(
+        songId: String,
+        fallback: com.metrolist.music.models.MediaMetadata? = null,
+        onResult: ((SongEntity) -> Unit)? = null,
+    ) = transaction {
+        val existing = getSongByIdBlocking(songId)
+        val updated =
+            if (existing == null) {
+                val meta = fallback ?: return@transaction
+                insert(meta) { it.toggleLike(syncToYouTube = false) }
+                getSongByIdBlocking(songId)?.song ?: meta.toSongEntity().toggleLike(syncToYouTube = false)
+            } else {
+                existing.song.toggleLike(syncToYouTube = false).also { update(it) }
+            }
+        onResult?.invoke(updated)
+    }
+
+    /**
+     * Atomically sets a song's liked state to [liked] inside the serialized transaction executor.
+     * Invokes [onResult] only when the state actually changed.
+     */
+    fun setSongLikedAtomic(
+        songId: String,
+        liked: Boolean,
+        fallback: com.metrolist.music.models.MediaMetadata? = null,
+        onResult: ((SongEntity) -> Unit)? = null,
+    ) = transaction {
+        val existing = getSongByIdBlocking(songId)
+        val updated =
+            if (existing == null) {
+                if (!liked) return@transaction
+                val meta = fallback ?: return@transaction
+                insert(meta) { it.toggleLike(syncToYouTube = false) }
+                getSongByIdBlocking(songId)?.song ?: meta.toSongEntity().toggleLike(syncToYouTube = false)
+            } else {
+                if (existing.song.liked == liked) return@transaction
+                existing.song.toggleLike(syncToYouTube = false).also { update(it) }
+            }
+        onResult?.invoke(updated)
+    }
+
     fun close() = delegate.close()
 }
 

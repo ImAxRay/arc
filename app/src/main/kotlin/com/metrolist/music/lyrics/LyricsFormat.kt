@@ -5,15 +5,15 @@
 
 package com.metrolist.music.lyrics
 
-private val LRC_TIMESTAMP_HINT = Regex("""\[\d{1,2}:\d{2}""")
+private val LRC_TIMESTAMP_HINT = Regex("""\[\d+:\d{2}""")
 
 /**
- * Whether raw lyrics text appears to be time-synced (LRC-style), including when a BOM or
- * leading blank lines precede the first `[mm:ss.xx]` tag.
+ * Whether raw lyrics text appears to be time-synced (LRC-style), including when a BOM,
+ * metadata headers, or leading blank lines precede the first `[mm:ss.xx]` tag.
+ * Plain section labels like `[Verse 1]` do not count as synced.
  */
 fun lyricsTextLooksSynced(lyrics: String?): Boolean {
     if (lyrics.isNullOrBlank()) return false
     val t = lyrics.trim().removePrefix("\uFEFF").trimStart()
-    if (t.startsWith('[')) return true
     return LRC_TIMESTAMP_HINT.containsMatchIn(t.take(4096))
 }

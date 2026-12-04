@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
@@ -42,17 +43,41 @@ private const val CROSSFADE_ARM_MARGIN_MS = 300L
  * to the next song this early, so the dot has to burst this early too. Mirrors the checks in
  * MusicService.scheduleCrossfade.
  */
-fun songHandoverLeadMs(player: Player, crossfadeEnabled: Boolean, crossfadeSeconds: Float, keepAlbumsGapless: Boolean): Long {
-    if (!crossfadeEnabled || crossfadeSeconds <= 0f) return POP_BEFORE_END_MS
-    val lead = (crossfadeSeconds * 1000f).toLong()
+fun songHandoverLeadMs(
+    player: Player,
+    crossfadeEnabled: Boolean,
+    crossfadeSeconds: Float,
+    keepAlbumsGapless: Boolean,
+    albumOverrides: Map<String, io.github.imaxray.arc.playback.AlbumTransition> = emptyMap(),
+): Long {
+    val currentItem = player.currentMediaItem ?: return POP_BEFORE_END_MS
+    val sameAlbum =
+        if (player.hasNextMediaItem()) {
+            val nextItem = player.getMediaItemAt(player.nextMediaItemIndex)
+            val currentTitle = io.github.imaxray.arc.playback.CrossfadePolicy.normalizeAlbumTitle(currentItem.mediaMetadata.albumTitle?.toString())
+            val nextTitle = io.github.imaxray.arc.playback.CrossfadePolicy.normalizeAlbumTitle(nextItem.mediaMetadata.albumTitle?.toString())
+            currentTitle != null && currentTitle == nextTitle
+        } else {
+            false
+        }
+    val override =
+        if (sameAlbum) {
+            AlbumCrossfade.lookup(albumOverrides, null, currentItem.mediaMetadata.albumTitle?.toString())
+        } else {
+            null
+        }
+    val lead =
+        io.github.imaxray.arc.playback.CrossfadePolicy.resolveDurationMs(
+            globalEnabled = crossfadeEnabled,
+            globalDurationSeconds = crossfadeSeconds,
+            globalKeepAlbumsGapless = keepAlbumsGapless,
+            sameAlbum = sameAlbum,
+            albumOverride = override,
+        )
+    if (lead <= 0L) return POP_BEFORE_END_MS
     val duration = player.duration
     if (duration == C.TIME_UNSET || duration <= lead) return POP_BEFORE_END_MS
     if (!player.hasNextMediaItem() && player.repeatMode != Player.REPEAT_MODE_ONE) return POP_BEFORE_END_MS
-    if (keepAlbumsGapless && player.hasNextMediaItem()) {
-        val album = player.currentMediaItem?.mediaMetadata?.albumTitle
-        val nextAlbum = player.getMediaItemAt(player.nextMediaItemIndex).mediaMetadata.albumTitle
-        if (album != null && album == nextAlbum) return POP_BEFORE_END_MS
-    }
     return lead / 2 + POP_BEFORE_CROSSFADE_MS
 }
 
@@ -254,13 +279,15 @@ class EndDot internal constructor(private val density: Float, private val haptic
 
 /** [crossfadeLeadMs] is how early the next song takes over when crossfade runs. */
 @Composable
-fun rememberEndDot(songId: String?, positionMs: Long, durationMs: Long, crossfadeLeadMs: Long, isPlaying: Boolean): EndDot {
+// position comes as a provider: it ticks 10 times a second and would rebuild the caller's whole layout (the cover too)
+fun rememberEndDot(songId: String?, positionMs: () -> Long, durationMs: Long, crossfadeLeadMs: Long, isPlaying: Boolean): EndDot {
     val density = LocalDensity.current.density
     val haptics = LocalHapticFeedback.current
     val dot = remember { EndDot(density, haptics) }
+    val latestPosition by rememberUpdatedState(positionMs)
+    LaunchedEffect(dot) { snapshotFlow { latestPosition() }.collect { dot.positionMs = it } }
     SideEffect {
         dot.songId = songId
-        dot.positionMs = positionMs
         dot.durationMs = durationMs
         dot.crossfadeLeadMs = crossfadeLeadMs
         dot.isPlaying = isPlaying

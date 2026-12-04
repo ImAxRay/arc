@@ -170,7 +170,7 @@ object Paxsenix {
                 trackName = attr.name,
                 artistName = attr.artistName,
                 albumName = attr.albumName,
-                duration = attr.durationInMillis?.toInt()?.div(1000),
+                duration = attr.durationInMillis?.toInt(),
                 artwork = attr.artwork?.url?.replace("{w}", "100")?.replace("{h}", "100")?.replace("{f}", "png")
             )
         }.also { results ->
@@ -262,7 +262,7 @@ object Paxsenix {
         return 1
     }
 
-    private fun scoreAndFilterResults(
+    internal fun scoreAndFilterResults(
         results: List<SearchResult>,
         title: String,
         artist: String,
@@ -285,13 +285,15 @@ object Paxsenix {
             val resultTitle = result.displayName
             val resultArtist = result.displayArtist
             
-            result.duration?.let { d ->
-                val diff = abs(d - durationMs)
-                when {
-                    diff <= 2000 -> score += 100 // Excellent match
-                    diff <= 5000 -> score += 50  // Good match
-                    diff <= 10000 -> score += 10 // Acceptable match
-                    else -> score -= 50          // Likely wrong version (Mixed/Edit/etc)
+            if (duration > 0) {
+                result.duration?.let { d ->
+                    val diff = abs(d - durationMs)
+                    when {
+                        diff <= 2000 -> score += 100 // Excellent match
+                        diff <= 5000 -> score += 50  // Good match
+                        diff <= 10000 -> score += 10 // Acceptable match
+                        else -> score -= 50          // Likely wrong version (Mixed/Edit/etc)
+                    }
                 }
             }
             

@@ -140,7 +140,7 @@ data class HomePage(
                             ?.runs
                             ?.firstOrNull()
                             ?.text ?: return null,
-                    artists = PageHelper.extractArtists(secondaryLine.getOrNull(0)),
+                    artists = PageHelper.extractArtistsOrPlain(secondaryLine),
                     album =
                         secondaryLine
                             .getOrNull(1)
@@ -197,7 +197,7 @@ data class HomePage(
                                 ?.firstOrNull()
                                 ?.text ?: return null
                         val videoId = renderer.navigationEndpoint.watchEndpoint?.videoId ?: return null
-                        val artists = PageHelper.extractArtists(subtitleRuns)
+                        val artists = PageHelper.extractSongArtistsOrPlain(subtitleRuns.splitBySeparator())
 
                         SongItem(
                             id = videoId,
@@ -234,7 +234,10 @@ data class HomePage(
                                 renderer.title.runs
                                     ?.firstOrNull()
                                     ?.text ?: return null,
-                            artists = PageHelper.extractArtists(renderer.subtitle?.runs),
+                            artists = PageHelper.extractArtistsOrPlain(
+                                renderer.subtitle?.runs?.splitBySeparator(),
+                                hasTypePrefix = true,
+                            ),
                             year = null,
                             thumbnail = renderer.thumbnailRenderer.getThumbnailUrl() ?: return null,
                             explicit = renderer.subtitleBadges?.find {

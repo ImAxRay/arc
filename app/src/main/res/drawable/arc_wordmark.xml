@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="116dp"
+    android:height="50dp"
+    android:viewportWidth="232"
+    android:viewportHeight="100">
+    <!-- Locked upright quarter-circle Arc wordmark (xH=1.45U, w=0.42U, gaps=0.22/0.08U, c=86%, flats=0.12U, cTop=5°, dotX=0.41U, U=44) -->
+    <path
+        android:pathData="M50,84.76 A34.76,34.76 0 1,1 84.76,50"
+        android:strokeColor="#FFF3F2EE"
+        android:strokeLineCap="butt"
+        android:strokeWidth="18.48" />
+    <path
+        android:pathData="M66.28,50 A34.76,34.76 0 0,0 101.04,84.76"
+        android:strokeColor="#FFF3F2EE"
+        android:strokeLineCap="butt"
+        android:strokeWidth="18.48" />
+    <path
+        android:pathData="M119.96,94 L119.96,74.2 A34.76,34.76 0 0,1 154.72,39.44"
+        android:strokeColor="#FFF3F2EE"
+        android:strokeLineCap="butt"
+        android:strokeWidth="18.48" />
+    <path
+        android:pathData="M195.42,86.05 L190.14,86.05 A23.95,23.95 0 0,1 190.14,38.15 L195.42,38.15 A23.95,23.95 0 0,1 197.51,38.24"
+        android:strokeColor="#FFF3F2EE"
+        android:strokeLineCap="butt"
+        android:strokeWidth="15.89" />
+    <path
+        android:fillColor="#FFFF5A26"
+        android:pathData="M202.78,88.6 a5.4,5.4 0 1,0 10.8,0 a5.4,5.4 0 1,0 -10.8,0z" />
+</vector>

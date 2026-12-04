@@ -153,12 +153,15 @@ fun LibrarySongsScreen(
     val lengthRule by rememberPreference(com.metrolist.music.arc.ArcSongLengthKey, 0)
 
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val newEntries by com.metrolist.music.arc.NewSongs.entries.collectAsStateWithLifecycle()
+    val unread = remember(newEntries) { com.metrolist.music.arc.NewSongs.unread(newEntries) }
+    val dotted = remember(newEntries) { com.metrolist.music.arc.NewSongs.dotted(newEntries) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val debouncedSearchQuery by viewModel.debouncedSearchQuery.collectAsStateWithLifecycle()
     val normalizedQuery = remember(debouncedSearchQuery) { debouncedSearchQuery.normalizeForSearch() }
 
-    var filter by rememberEnumPreference(SongFilterKey, SongFilter.LIKED)
+    var filter by rememberEnumPreference(SongFilterKey, SongFilter.LIBRARY)
 
     // Upload state
     var showUploadDialog by remember { mutableStateOf(false) }
@@ -173,6 +176,11 @@ fun LibrarySongsScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) viewModel.syncDeviceSongs()
         }
+    LaunchedEffect(filter, dotted) {
+        if (filter == SongFilter.RECENT && dotted) {
+            withContext(Dispatchers.IO) { com.metrolist.music.arc.NewSongs.checkAll(context) }
+        }
+    }
     LaunchedEffect(filter) {
         if (filter == SongFilter.DEVICE) {
             if (DeviceMusic.hasAccess(context)) viewModel.syncDeviceSongs() else deviceAccessLauncher.launch(DeviceMusic.permission)
@@ -278,7 +286,6 @@ fun LibrarySongsScreen(
     LaunchedEffect(Unit) {
         if (ytmSync) {
             when (filter) {
-                SongFilter.LIKED -> viewModel.syncLikedSongs()
                 SongFilter.LIBRARY -> viewModel.syncLibrarySongs()
                 SongFilter.UPLOADED -> viewModel.syncUploadedSongs()
                 else -> return@LaunchedEffect
@@ -299,15 +306,16 @@ fun LibrarySongsScreen(
         }
     }
 
+    val searchable by viewModel.searchableSongs.collectAsStateWithLifecycle()
+    val searching = normalizedQuery.isNotBlank()
+    // a search looks through all the user's songs, past the chip and the length rule
     val filteredSongs =
-        (if (hideExplicit) {
-            songs.filter { !it.song.explicit }
-        } else {
-            songs
-        }).filter { song ->
-            val artistNames = song.artists.map { it.name }.toTypedArray()
-            matchesNormalizedQuery(normalizedQuery, song.song.title, song.album?.title, *artistNames)
-        }.byLength(lengthRule)
+        (if (searching) searchable else songs)
+            .let { list -> if (hideExplicit) list.filter { !it.song.explicit } else list }
+            .filter { song ->
+                val artistNames = song.artists.map { it.name }.toTypedArray()
+                matchesNormalizedQuery(normalizedQuery, song.song.title, song.album?.title, *artistNames)
+            }.let { if (searching) it else it.byLength(lengthRule) }
 
     // Upload progress dialog
     if (showUploadDialog) {
@@ -380,6 +388,9 @@ fun LibrarySongsScreen(
         }
     }
     fun sectionOf(song: com.metrolist.music.db.entities.Song): String? = when {
+        filter == SongFilter.RECENT -> newEntries[song.id]?.seen?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(scrollDay)
+        }
         group == DeviceGroup.FOLDER -> facts[song.id]?.folder ?: "—"
         group == DeviceGroup.FORMAT -> facts[song.id]?.format ?: "—"
         group == DeviceGroup.SIZE -> sizeBand(facts[song.id]?.bytes ?: 0L)
@@ -388,7 +399,7 @@ fun LibrarySongsScreen(
         sortType == SongSortType.CREATE_DATE -> song.song.inLibrary?.format(scrollMonth)
         else -> null
     }
-    val rows = remember(shownSongs, sortType, group, facts) {
+    val rows = remember(shownSongs, sortType, group, facts, filter, newEntries) {
         buildList<SongRow> {
             var last: String? = null
             shownSongs.forEachIndexed { i, song ->
@@ -426,7 +437,7 @@ fun LibrarySongsScreen(
                     val song = (rows.getOrNull(index - headerItems) as? SongRow.Item)?.song
                         ?: (rows.getOrNull(index - headerItems + 1) as? SongRow.Item)?.song
                         ?: return@arcScrollbar null
-                    if (group == null && sortType == SongSortType.CREATE_DATE) song.song.inLibrary?.format(scrollDay) else sectionOf(song)
+                    if (group == null && sortType == SongSortType.CREATE_DATE && filter != SongFilter.RECENT) song.song.inLibrary?.format(scrollDay) else sectionOf(song)
                 },
             ),
         ) {
@@ -452,10 +463,10 @@ fun LibrarySongsScreen(
                     ChipsRow(
                         chips =
                             listOf(
-                                SongFilter.LIKED to stringResource(R.string.filter_liked),
                                 SongFilter.LIBRARY to stringResource(R.string.filter_library),
                                 SongFilter.UPLOADED to stringResource(R.string.filter_uploaded),
                                 SongFilter.DOWNLOADED to stringResource(R.string.filter_downloaded),
+                                SongFilter.RECENT to stringResource(R.string.filter_recent),
                                 SongFilter.DEVICE to stringResource(R.string.filter_on_device),
                                 SongFilter.DRIVE to stringResource(R.string.arc_drive),
                                 SongFilter.UNTITLED to stringResource(R.string.arc_untitled),
@@ -464,6 +475,7 @@ fun LibrarySongsScreen(
                         onValueUpdate = {
                             filter = it
                         },
+                        marked = if (dotted) setOf(SongFilter.RECENT) else emptySet(),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -607,7 +619,13 @@ fun LibrarySongsScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .background(if (song.id in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .background(
+                                when {
+                                    song.id in selection.ids -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                    song.id in unread -> MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else -> Color.Transparent
+                                },
+                            )
                             .selectableSong(song.id, selection) {
                                 if (song.id == mediaMetadata?.id) {
                                     playerConnection.togglePlayPause()

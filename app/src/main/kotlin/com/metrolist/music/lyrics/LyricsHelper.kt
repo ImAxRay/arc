@@ -5,6 +5,7 @@
 
 package com.metrolist.music.lyrics
 
+import io.github.imaxray.arc.lyrics.LyricsUtils
 import android.content.Context
 import android.util.LruCache
 import com.metrolist.music.constants.LyricsProviderOrderKey
@@ -45,12 +46,21 @@ constructor(
     private val cache = LruCache<String, List<LyricsResult>>(MAX_CACHE_SIZE)
     private var currentLyricsJob: Job? = null
 
-    suspend fun getLyrics(mediaMetadata: MediaMetadata): LyricsWithProvider {
+    suspend fun getLyrics(
+        mediaMetadata: MediaMetadata,
+        forceRefresh: Boolean = false,
+    ): LyricsWithProvider {
         currentLyricsJob?.cancel()
 
-        val cached = cache.get(mediaMetadata.id)?.firstOrNull()
-        if (cached != null) {
-            return LyricsWithProvider(cached.lyrics, cached.providerName)
+        if (forceRefresh) {
+            cache.remove(mediaMetadata.id)
+            val allKey = "${mediaMetadata.artists.joinToString { it.name }}-${mediaMetadata.title}".replace(" ", "")
+            cache.remove(allKey)
+        } else {
+            val cached = cache.get(mediaMetadata.id)?.firstOrNull()
+            if (cached != null) {
+                return LyricsWithProvider(cached.lyrics, cached.providerName)
+            }
         }
 
         val orderedProviders = context.dataStore.data
@@ -67,7 +77,7 @@ constructor(
             return LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
         }
 
-        // Arc: plain lyrics are kept as a fallback while later providers are asked for timed ones.
+        // Plain lyrics are kept as a fallback while later providers are asked for timed ones.
         var plainFallback: LyricsWithProvider? = null
         val result = withTimeoutOrNull(MAX_LYRICS_FETCH_MS) {
             val cleanedTitle = LyricsUtils.cleanTitleForSearch(mediaMetadata.title)

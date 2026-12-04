@@ -77,7 +77,8 @@ fun rememberAdjustedFontSize(
     style: TextStyle = TextStyle.Default,
     textMeasurer: androidx.compose.ui.text.TextMeasurer? = null
 ): TextUnit {
-    val measurer = textMeasurer ?: rememberTextMeasurer()
+    val ownMeasurer = rememberTextMeasurer()
+    val measurer = textMeasurer ?: ownMeasurer
 
     var calculatedFontSize by remember(text, maxWidth, maxHeight, style, density) {
         val initialSize = when {

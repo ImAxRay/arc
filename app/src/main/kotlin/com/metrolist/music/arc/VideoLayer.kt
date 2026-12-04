@@ -4,11 +4,15 @@ import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
@@ -16,9 +20,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +69,7 @@ enum class VideoView { SONG, VIDEO }
 /** What the cover spot shows for the playing song. */
 object VideoState {
     val view = mutableStateOf(VideoView.SONG)
+    val available = mutableStateOf(false)
     val current = mutableStateOf<SongVideo?>(null)
     /** The player's ground, around a video that isn't as tall as the cover spot. */
     val ground = mutableStateOf(Color.Black)
@@ -79,23 +82,20 @@ object VideoState {
     var seekLead = 600L
     var startLag = 60L
     private var shownFor: String? = null
-    private var lastPick = VideoView.SONG
 
     fun pick(view: VideoView) {
-        lastPick = view
         this.view.value = view
+        if (view != VideoView.VIDEO) watching.value = false
     }
 
-    fun songChanged(video: SongVideo?, id: String?) {
-        current.value = video
+    fun songChanged(id: String?, canHaveVideo: Boolean) {
+        available.value = canHaveVideo
         if (id == shownFor) return
         shownFor = id
-        view.value = when {
-            video == null -> VideoView.SONG
-            video.watch -> VideoView.VIDEO
-            else -> lastPick
-        }
-        if (view.value != VideoView.VIDEO) watching.value = false
+        current.value = null
+        view.value = VideoView.SONG
+        watching.value = false
+        videoBottom.value = null
     }
 }
 
@@ -106,58 +106,82 @@ object VideoState {
 class SongVideo(
     val songId: String,
     val counterpart: Counterpart?,
-    val watch: Boolean,
 ) {
     val videoId: String get() = counterpart?.videoId ?: songId
 
     fun time(ms: Long) = counterpart?.map(ms) ?: ms
 }
 
-private const val WATCH_MIN_SECONDS = 8 * 60
-
 @Composable
 fun rememberSongVideo(metadata: MediaMetadata?): SongVideo? {
     val enabled by rememberPreference(ArcMusicVideosKey, true)
-    val resolved by produceState<Pair<String?, SongVideo?>?>(null, metadata?.id, enabled) {
+    val canHaveVideo = metadata != null && enabled && MusicVideos.canHaveVideo(metadata)
+    LaunchedEffect(metadata?.id, canHaveVideo) {
+        VideoState.songChanged(metadata?.id, canHaveVideo)
+    }
+    val view by VideoState.view
+    val wantVideo = canHaveVideo && view == VideoView.VIDEO
+    val resolved by produceState<Pair<String, SongVideo?>?>(null, metadata?.id, wantVideo) {
         value = null
-        val song = metadata?.takeIf { enabled && MusicVideos.canHaveVideo(it) }
-        value = metadata?.id to when {
-            song == null -> null
-            song.isVideoSong -> SongVideo(song.id, counterpart = null, watch = song.duration <= 0 || song.duration >= WATCH_MIN_SECONDS)
-            else -> withContext(Dispatchers.IO) { Counterparts.counterpart(song) }?.let { SongVideo(song.id, it, watch = false) }
-        }
+        if (!wantVideo) return@produceState
+        val song = metadata
+        val video =
+            if (song.isVideoSong) {
+                SongVideo(song.id, counterpart = null)
+            } else {
+                withContext(Dispatchers.IO) { Counterparts.counterpart(song) }?.let { SongVideo(song.id, it) }
+            }
+        value = song.id to video
     }
     val current = resolved?.takeIf { it.first == metadata?.id }
-    LaunchedEffect(current) {
-        if (current != null) VideoState.songChanged(current.second, current.first)
+    LaunchedEffect(current, wantVideo) {
+        if (!wantVideo) {
+            VideoState.current.value = null
+        } else if (current != null) {
+            VideoState.current.value = current.second
+            if (current.second == null) VideoState.pick(VideoView.SONG)
+        }
     }
-    return current?.second
+    return if (wantVideo) current?.second else null
 }
 
-/** Turns the cover spot between the cover and the video; shows what a tap switches to. */
+/** Turns the cover spot between the cover and the video; shows what a tap switches to. Styled like the vinyl toggle above it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VideoToggle(modifier: Modifier = Modifier) {
+fun VideoToggle(
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    tintOverride: Color? = null,
+    differenceNegative: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     val haptics = LocalHapticFeedback.current
     val view by VideoState.view
     val press = remember { MutableInteractionSource() }
     val toVideo = view == VideoView.SONG
+    val effectiveTint = tintOverride ?: contentColor.copy(alpha = if (toVideo) 0.5f else 1f)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .pressBounce(press)
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.28f))
-            .clickable(press, indication = null) {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                VideoState.pick(if (toVideo) VideoView.VIDEO else VideoView.SONG)
-            },
+        modifier =
+            modifier
+                .pressBounce(press)
+                .size(48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    interactionSource = press,
+                    indication = androidx.compose.material3.ripple(bounded = true),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        VideoState.pick(if (toVideo) VideoView.VIDEO else VideoView.SONG)
+                    },
+                    onLongClick = onLongClick,
+                ),
     ) {
         Icon(
             painterResource(if (toVideo) R.drawable.arc_video else R.drawable.music_note),
             contentDescription = stringResource(if (toVideo) R.string.arc_show_video else R.string.arc_show_cover),
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
+            tint = effectiveTint,
+            modifier = Modifier.differenceBlend(differenceNegative),
         )
     }
 }
@@ -223,7 +247,7 @@ fun MusicVideoLayer(
         }
     }
     LaunchedEffect(source) { VideoState.height.value = source.height }
-    LaunchedEffect(player) { follow(player, playerConnection.player) { mapTime(it) } }
+    LaunchedEffect(player) { follow(player, { playerConnection.player }) { mapTime(it) } }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(500), label = "videoAlpha")
     val groundColor by VideoState.ground
 
@@ -266,9 +290,10 @@ fun MusicVideoLayer(
     }
 }
 
-/** Keeps [video] on [music]'s clock until cancelled. */
-private suspend fun follow(video: ExoPlayer, music: Player, time: (Long) -> Long) {
+/** Keeps [video] on the current music player's clock until cancelled. */
+private suspend fun follow(video: ExoPlayer, currentMusic: () -> Player, time: (Long) -> Long) {
     while (true) {
+        val music = currentMusic()
         val target = time(music.currentPosition)
         val speed = music.playbackParameters.speed
         if (!music.isPlaying) {

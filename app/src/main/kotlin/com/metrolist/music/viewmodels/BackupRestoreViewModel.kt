@@ -21,9 +21,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.metrolist.music.utils.ArcHttp
 import com.metrolist.music.constants.DataSyncIdKey
 import com.metrolist.music.constants.InnerTubeAuthUserKey
 import com.metrolist.music.constants.InnerTubeCookieKey
@@ -45,7 +45,8 @@ import com.metrolist.music.utils.reportException
 import com.metrolist.music.utils.ArtistNameAliases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
@@ -79,57 +80,63 @@ class BackupRestoreViewModel @Inject constructor(
     val database: MusicDatabase,
 ) : ViewModel() {
     fun backup(context: Context, uri: Uri) {
-        runCatching {
-            context.applicationContext.contentResolver.openOutputStream(uri)?.use {
-                it.buffered().zipOutputStream().use { outputStream ->
-                    (context.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered()
-                        .use { inputStream ->
-                            outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
-                            inputStream.copyTo(outputStream)
-                        }
-                    outputStream.putNextEntry(ZipEntry(ArtistNameAliases.BACKUP_FILENAME))
-                    outputStream.write(ArtistNameAliases.serialize().encodeToByteArray())
-                    BACKED_UP_FILES.map { context.filesDir / it }.filter { it.exists() }.forEach { root ->
-                        root.walkTopDown().filter { it.isFile }.forEach { file ->
-                            outputStream.putNextEntry(ZipEntry(FILES_PREFIX + file.relativeTo(context.filesDir).invariantSeparatorsPath))
-                            file.inputStream().use { it.copyTo(outputStream) }
-                        }
-                    }
-                    BACKED_UP_PREFS.map { context.sharedPrefsDir() / "$it.xml" }.filter { it.isFile }.forEach { file ->
-                        outputStream.putNextEntry(ZipEntry(PREFS_PREFIX + file.name))
-                        file.inputStream().use { it.copyTo(outputStream) }
-                    }
-                    runBlocking(Dispatchers.IO) {
-                        database.checkpoint()
-                    }
-                    val dbPath = database.openHelper.writableDatabase.path
-                    if (dbPath != null) {
-                        FileInputStream(dbPath).use { inputStream ->
-                            outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
-                            inputStream.copyTo(outputStream)
-                        }
-                        val walFile = File("$dbPath-wal")
-                        if (walFile.exists()) {
-                            FileInputStream(walFile).use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry("${InternalDatabase.DB_NAME}-wal"))
+        val appContext = context.applicationContext
+        // NonCancellable: leaving the screen must not cut the zip short
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            runCatching {
+                appContext.contentResolver.openOutputStream(uri)?.use {
+                    it.buffered().zipOutputStream().use { outputStream ->
+                        (appContext.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered()
+                            .use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
                                 inputStream.copyTo(outputStream)
                             }
+                        outputStream.putNextEntry(ZipEntry(ArtistNameAliases.BACKUP_FILENAME))
+                        outputStream.write(ArtistNameAliases.serialize().encodeToByteArray())
+                        BACKED_UP_FILES.map { appContext.filesDir / it }.filter { it.exists() }.forEach { root ->
+                            root.walkTopDown().filter { it.isFile }.forEach { file ->
+                                outputStream.putNextEntry(ZipEntry(FILES_PREFIX + file.relativeTo(appContext.filesDir).invariantSeparatorsPath))
+                                file.inputStream().use { it.copyTo(outputStream) }
+                            }
                         }
-                        val shmFile = File("$dbPath-shm")
-                        if (shmFile.exists()) {
-                            FileInputStream(shmFile).use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry("${InternalDatabase.DB_NAME}-shm"))
+                        BACKED_UP_PREFS.map { appContext.sharedPrefsDir() / "$it.xml" }.filter { it.isFile }.forEach { file ->
+                            outputStream.putNextEntry(ZipEntry(PREFS_PREFIX + file.name))
+                            file.inputStream().use { it.copyTo(outputStream) }
+                        }
+                        database.checkpoint()
+                        val dbPath = database.openHelper.writableDatabase.path
+                        if (dbPath != null) {
+                            FileInputStream(dbPath).use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
                                 inputStream.copyTo(outputStream)
+                            }
+                            val walFile = File("$dbPath-wal")
+                            if (walFile.exists()) {
+                                FileInputStream(walFile).use { inputStream ->
+                                    outputStream.putNextEntry(ZipEntry("${InternalDatabase.DB_NAME}-wal"))
+                                    inputStream.copyTo(outputStream)
+                                }
+                            }
+                            val shmFile = File("$dbPath-shm")
+                            if (shmFile.exists()) {
+                                FileInputStream(shmFile).use { inputStream ->
+                                    outputStream.putNextEntry(ZipEntry("${InternalDatabase.DB_NAME}-shm"))
+                                    inputStream.copyTo(outputStream)
+                                }
                             }
                         }
                     }
                 }
+            }.onSuccess {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, R.string.backup_create_success, Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                reportException(it)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, R.string.backup_create_failed, Toast.LENGTH_SHORT).show()
+                }
             }
-        }.onSuccess {
-            Toast.makeText(context, R.string.backup_create_success, Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            reportException(it)
-            Toast.makeText(context, R.string.backup_create_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -335,6 +342,7 @@ class BackupRestoreViewModel @Inject constructor(
                     context.filesDir.resolve(PERSISTENT_AUTOMIX_FILE).delete()
                     context.filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE).delete()
                     context.filesDir.resolve(HOME_DIAL_FILE).delete()
+                    context.filesDir.resolve(HOME_DIAL_MOODS_FILE).delete()
                     ArtistNameAliases.restore(context, restoredArtistNameAliases.orEmpty())
                     (staged / "files").takeIf { it.isDirectory }?.let { files ->
                         files.listFiles()?.forEach { (context.filesDir / it.name).deleteRecursively() }
@@ -464,7 +472,6 @@ class BackupRestoreViewModel @Inject constructor(
             val sapisidHash = sha1("$currentTime $sapisid $origin")
             val authHeader = "SAPISIDHASH ${currentTime}_$sapisidHash"
 
-            val client = OkHttpClient()
             val requestBody = """{"context":{"client":{"clientName":"WEB_REMIX","clientVersion":"1.20240101.01.00"}}}"""
                 .toRequestBody("application/json".toMediaType())
 
@@ -479,8 +486,12 @@ class BackupRestoreViewModel @Inject constructor(
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 .build()
 
-            val response = client.newCall(request).execute()
-            val responseBody = response.body?.string() ?: return@runCatching null
+            val responseBody =
+                withContext(Dispatchers.IO) {
+                    ArcHttp.client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) null else response.body?.string()
+                    }
+                } ?: return@runCatching null
 
             // Parse the JSON response
             val json = Json { ignoreUnknownKeys = true }

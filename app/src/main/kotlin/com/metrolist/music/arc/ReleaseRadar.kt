@@ -11,17 +11,21 @@ import com.metrolist.innertube.models.Artist
 import com.metrolist.innertube.models.filterExplicit
 import com.metrolist.music.constants.HideExplicitKey
 import com.metrolist.music.db.MusicDatabase
+import com.metrolist.music.di.ApplicationScope
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -31,11 +35,13 @@ import kotlinx.coroutines.withContext
 import java.time.DateTimeException
 import java.time.LocalDate
 import javax.inject.Inject
+import javax.inject.Singleton
 
 private const val RADAR_ARTISTS = 20
 private const val RELEASES_PER_ARTIST = 3
 private const val PARALLEL_REQUESTS = 4
 private const val RECENT_DAYS = 60L
+private const val STALE_MS = 6 * 60 * 60_000L
 private const val DATES_FILE = "arc_release_dates"
 private const val TRACKS_FILE = "arc_release_tracks"
 private const val SINGLES_FILE = "arc_release_singles"
@@ -103,62 +109,84 @@ internal fun <T> orderReleases(own: List<T>, feed: List<T>, dateOf: (T) -> Local
     return recent.sortedByDescending { dateOf(it) } + feed + older.sortedByDescending { dateOf(it) }
 }
 
+/** Years that can still hold releases within [RECENT_DAYS] of [today] (keeps Nov/Dec alive across New Year). */
+internal fun acceptedReleaseYears(today: LocalDate): IntRange =
+    today.minusDays(RECENT_DAYS).year..today.year
+
 /**
- * This year's albums, EPs and singles from the artists you follow and play most, mixed with
- * YouTube's feed. Artist pages only list a year, so the exact date comes from each release's first
- * song, and is kept on disk since it never changes.
+ * Shared session store for Release Radar so Home's [NewReleasesModule] and [ReleaseRadarScreen]
+ * reuse the same loaded releases instead of refetching every artist page on navigation.
  */
-@HiltViewModel
-class ReleaseRadarViewModel
+@Singleton
+class ReleaseRadarStore
 @Inject
 constructor(
     @ApplicationContext private val context: Context,
-    database: MusicDatabase,
-) : ViewModel() {
+    private val database: MusicDatabase,
+    @ApplicationScope private val scope: CoroutineScope,
+) {
     private val _releases = MutableStateFlow<List<AlbumItem>>(emptyList())
+    private val hideExplicitFlow =
+        context.dataStore.data
+            .map { it[HideExplicitKey] ?: false }
+            .distinctUntilChanged()
     val releases =
-        combine(_releases, ReleaseFilter.artists(context), ReleaseFilter.releases(context)) { all, _, _ ->
-            all.filter { ReleaseFilter.keeps(context, it) }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        combine(_releases, ReleaseFilter.artists(context), ReleaseFilter.releases(context), hideExplicitFlow) { all, _, _, hideExplicit ->
+            all.filter { ReleaseFilter.keeps(context, it) }.filterExplicit(hideExplicit)
+        }.stateIn(scope, SharingStarted.Lazily, emptyList())
     val loaded = MutableStateFlow(false)
     private val _trackCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val trackCounts = _trackCounts.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-            val known =
-                database
-                    .allArtistsByPlayTime()
-                    .first()
-                    .sortedByDescending { it.artist.bookmarkedAt != null }
-                    .map { it.id }
-                    .filter { it.startsWith("UC") }
-                    .filterNot { id -> ReleaseFilter.artists(context).value.orEmpty().any { it.id == id } }
-            val artists = known.take(RADAR_ARTISTS)
-            val knownIds = known.toHashSet()
+    @Volatile
+    private var loadJob: Job? = null
 
-            // YouTube's feed is everyone's new music; only releases by artists already in the library belong here
-            val feedRequest = async(Dispatchers.IO) {
-                YouTube.newReleaseAlbums().getOrDefault(emptyList()).filter { release -> release.artists.orEmpty().any { a -> a.id?.let(knownIds::contains) == true } }
-            }
-            val own = withContext(Dispatchers.IO) { takeTurns(latestReleases(artists)) }
-            val feed = feedRequest.await()
-            val publish = { dates: Map<String, LocalDate> ->
-                _releases.value =
-                    orderReleases(own, feed, { dates[it.id] }, LocalDate.now())
-                        .distinctBy { it.id }
-                        .filterExplicit(hideExplicit)
-            }
-            publish(savedDates())
-            loaded.value = true
-            _trackCounts.value = savedTrackCounts()
-            publish(withContext(Dispatchers.IO) { loadDates(own) })
-            _trackCounts.value = savedTrackCounts()
-            prefetchSongs(_releases.value.filter { ReleaseFilter.keeps(context, it) }.take(PREFETCH_RELEASES))
-            _trackCounts.value = savedTrackCounts()
+    @Volatile
+    private var loadedAt = 0L
+
+    /** Reloads after [STALE_MS], so a process kept alive by playback still picks up new releases. */
+    fun ensureLoaded() {
+        if (isFresh() || loadJob?.isActive == true) return
+        synchronized(this) {
+            if (isFresh() || loadJob?.isActive == true) return
+            loadJob =
+                scope.launch {
+                    val known =
+                        database
+                            .allArtistsByPlayTime()
+                            .first()
+                            .sortedByDescending { it.artist.bookmarkedAt != null }
+                            .map { it.id }
+                            .filter { it.startsWith("UC") }
+                            .filterNot { id -> ReleaseFilter.artists(context).value.orEmpty().any { it.id == id } }
+                    val artists = known.take(RADAR_ARTISTS)
+                    val knownIds = known.toHashSet()
+
+                    // YouTube's feed is everyone's new music; only releases by artists already in the library belong here
+                    val feedRequest = async(Dispatchers.IO) {
+                        YouTube.newReleaseAlbums().getOrDefault(emptyList()).filter { release -> release.artists.orEmpty().any { a -> a.id?.let(knownIds::contains) == true } }
+                    }
+                    val own = withContext(Dispatchers.IO) { takeTurns(latestReleases(artists)) }
+                    val feed = feedRequest.await()
+                    val publish = { dates: Map<String, LocalDate> ->
+                        _releases.value =
+                            orderReleases(own, feed, { dates[it.id] }, LocalDate.now())
+                                .distinctBy { it.id }
+                    }
+                    publish(savedDates())
+                    loaded.value = true
+                    _trackCounts.value = savedTrackCounts()
+                    publish(withContext(Dispatchers.IO) { loadDates(own) })
+                    _trackCounts.value = savedTrackCounts()
+                    prefetchSongs(_releases.value.filter { ReleaseFilter.keeps(context, it) }.take(PREFETCH_RELEASES))
+                    _trackCounts.value = savedTrackCounts()
+                    // An empty result is likely a failed fetch (offline start): retry on the next visit.
+                    if (own.isNotEmpty() || feed.isNotEmpty()) loadedAt = System.currentTimeMillis()
+                }
         }
     }
+
+    private fun isFresh() = loaded.value && System.currentTimeMillis() - loadedAt < STALE_MS
 
     /** The song of a one-song release, looking the release up if that hasn't happened yet; null for longer ones. */
     suspend fun singleSong(release: AlbumItem): String? {
@@ -238,7 +266,7 @@ constructor(
     }
 
     private suspend fun latestReleases(artistIds: List<String>): List<List<AlbumItem>> {
-        val year = LocalDate.now().year
+        val years = acceptedReleaseYears(LocalDate.now())
         val gate = Semaphore(PARALLEL_REQUESTS)
         return withContext(Dispatchers.IO) {
             artistIds
@@ -250,7 +278,7 @@ constructor(
                             page.sections
                                 .flatMap { it.items }
                                 .filterIsInstance<AlbumItem>()
-                                .filter { it.year == year }
+                                .filter { it.year in years }
                                 .take(RELEASES_PER_ARTIST)
                                 .map { it.copy(artists = credit) }
                         }
@@ -259,4 +287,27 @@ constructor(
                 .filter { it.isNotEmpty() }
         }
     }
+}
+
+/**
+ * This year's albums, EPs and singles from the artists you follow and play most, mixed with
+ * YouTube's feed. Artist pages only list a year, so the exact date comes from each release's first
+ * song, and is kept on disk since it never changes.
+ */
+@HiltViewModel
+class ReleaseRadarViewModel
+@Inject
+constructor(
+    private val store: ReleaseRadarStore,
+) : ViewModel() {
+    val releases = store.releases
+    val loaded = store.loaded
+    val trackCounts = store.trackCounts
+
+    init {
+        store.ensureLoaded()
+    }
+
+    /** The song of a one-song release, looking the release up if that hasn't happened yet; null for longer ones. */
+    suspend fun singleSong(release: AlbumItem): String? = store.singleSong(release)
 }

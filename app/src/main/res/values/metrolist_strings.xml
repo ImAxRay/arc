@@ -32,7 +32,6 @@
     <string name="generating_image">Generating image…</string>
     <string name="please_wait">Please wait</string>
     <string name="cancel">Cancel</string>
-    <string name="enable">Enable</string>
     <string name="share_lyrics">Share lyrics</string>
     <string name="share_as_text">Share as text</string>
     <string name="share_as_image">Share as image</string>
@@ -49,10 +48,6 @@
     <string name="about_artist">About</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
-    <string name="artist_page_settings">Artist page</string>
-    <string name="show_artist_description">Show artist description</string>
-    <string name="show_artist_subscriber_count">Show subscriber count</string>
-    <string name="show_artist_monthly_listeners">Show monthly listeners</string>
 
     <!-- Menu descriptions -->
     <string name="download_playlist_desc">Download all songs for offline playback</string>
@@ -72,10 +67,6 @@
 
     <string name="lyrics">Lyrics</string>
     <string name="close">Close</string>
-    <string name="hide_player_thumbnail">Hide player thumbnail</string>
-    <string name="hide_player_thumbnail_desc">Replace the album artwork with the app logo in the player</string>
-    <string name="crop_album_art">Crop album art</string>
-    <string name="crop_album_art_desc">Force a square aspect ratio by cropping video thumbnails</string>
 
     <string name="already_in_playlist">Already in playlist: </string>
 
@@ -86,78 +77,19 @@
 
     <string name="seek_forward_dynamic">+%1$d seconds forward</string>
     <string name="seek_backward_dynamic">-%1$d seconds backward</string>
-    <string name="seek_seconds_addup">Progressive seek</string>
-    <string name="seek_seconds_addup_description">When enabled, adds 5 extra seconds incrementally with each seek</string>
 
     <string name="similar_content">Similar content</string>
 
     <string name="player_background_style">Player background style</string>
     <string name="player_background_solid">Solid</string>
-    <string name="follow_theme">Follow theme</string>
     <string name="gradient">Gradient</string>
-    <string name="new_player_design">New player design</string>
-    <string name="new_mini_player_design">New mini-player design</string>
     <string name="player_background_blur">Blur</string>
-    <string name="player_buttons_style">Player button colors</string>
-    <string name="default_style">Default</string>
-    <string name="primary_color_style">Primary color</string>
-    <string name="tertiary_color_style">Tertiary color</string>
     <string name="display_density">Display density</string>
-    <string name="restart">Restart</string>
-    <string name="restart_required">Restart required!</string>
-    <string name="density_restart_message">The display density change will take effect after restarting the app. Restart now?</string>
-    <string name="wavy">Wavy</string>
-    <string name="enable_swipe_thumbnail">Enable swipe to change song</string>
-    <string name="swipe_song_to_add">Swipe left to add the song to the queue, or right to play it next</string>
-    <string name="swipe_song_to_remove">Swipe to remove the song from the playlist</string>
-    <string name="lyrics_click_change">Change lyrics on tap</string>
     <string name="lyrics_from_provider">Lyrics from %s</string>
-    <string name="lyrics_auto_scroll">Auto-scroll lyrics</string>
-    <string name="hide_status_bar_fullscreen">Hide status bar on fullscreen</string>
-    <string name="hide_status_bar_fullscreen_desc">Hide the status bar when lyrics fullscreen mode is active</string>
     <string name="show_interval_indicator">Show interval indicator</string>
     <string name="show_interval_indicator_desc">Shows a progress bar during long instrumental gaps</string>
-    <string name="respect_agent_positioning">Respect agent positioning</string>
-    <string name="respect_agent_positioning_desc">Align lyrics based on the agent role (e.g. background vocals)</string>
-    <string name="lyrics_glow_effect">Enable glowing lyrics effect</string>
-    <string name="lyrics_glow_effect_desc">Adds a glowing animation and bounce effect to the active lyric line</string>
-    <string name="lyrics_animation_style">Lyrics animation style</string>
-    <string name="lyrics_animation_none">None</string>
-    <string name="lyrics_animation_fade">Fade</string>
-    <string name="lyrics_animation_glow">Glow</string>
-    <string name="lyrics_animation_slide">Slide</string>
-    <string name="lyrics_animation_karaoke">Karaoke</string>
-    <string name="lyrics_animation_apple">Apple Music Style</string>
-    <string name="lyrics_text_size">Lyrics text size</string>
-    <string name="lyrics_line_spacing">Lyrics line spacing</string>
-    <string name="enable_lrclib_desc">Community-driven synchronized lyrics database</string>
-    <string name="enable_kugou_desc">Pulls lyrics from KuGou, a popular Chinese music platform</string>
-    <string name="youtube_music_lyrics_note">NOTE: YouTube Music lyrics will be shown automatically when no other source is available. They are usually not synchronized</string>
-    <string name="enable_zemer">Enable Zemer</string>
-    <string name="enable_zemer_desc">Lyrics for Jewish music</string>
-    <string name="enable_better_lyrics">Enable Better Lyrics</string>
-    <string name="enable_better_lyrics_desc">Syllable-synced lyrics for any song, perfect for karaoke</string>
-    <string name="enable_paxsenix">Enable Paxsenix</string>
-    <string name="enable_paxsenix_desc">High-quality synchronized lyrics from Paxsenix API</string>
-    <string name="enable_lyricsplus">Enable LyricsPlus</string>
-    <string name="enable_lyricsplus_desc">Synchronized lyrics from multiple sources</string>
-    <string name="lyrics_provider_selection">Provider selection</string>
-    <string name="lyrics_provider_selection_desc">Choose which lyrics providers are enabled</string>
     <string name="auto_scroll">Re-sync</string>
-    <string name="slim">Slim</string>
-    <string name="force_bottom_navbar">Force bottom navigation bar</string>
-    <string name="slim_navbar">Slim bottom navigation bar</string>
     <string name="auto_playlists">Auto playlists</string>
-    <string name="show_liked_playlist">Show Liked playlist</string>
-    <string name="show_downloaded_playlist">Show Downloaded playlist</string>
-    <string name="show_top_playlist">Show Top playlist</string>
-    <string name="show_cached_playlist">Show Cached playlist</string>
-    <string name="enable_song_cache">Enable song cache</string>
-    <string name="enable_song_cache_desc">Automatically cache songs for faster future playback</string>
-    <string name="show_uploaded_playlist">Show Uploaded playlist</string>
-    <string name="show_most_stats_playlists">Show Weekly and Monthly Most playlists</string>
-    <string name="show_most_stats_playlists_desc">Create and show stats-based Most playlists in Stats and Library</string>
-    <string name="shuffle_playlist_first">Shuffle playlist or album first</string>
     <string name="shuffle_playlist_first_desc">When shuffling, play all songs from the current playlist or album before moving to similar content</string>
     <string name="prevent_duplicate_tracks_in_queue">Prevent duplicate tracks in queue</string>
     <string name="prevent_duplicate_tracks_in_queue_desc">When adding a track that\'s already in the queue, it will be moved from its previous position rather than added again</string>
@@ -166,10 +98,6 @@
     <string name="playlist_position_beginning_desc">Newly added songs appear before existing songs</string>
     <string name="playlist_position_end">End of playlist</string>
     <string name="playlist_position_end_desc">Newly added songs appear after existing songs</string>
-    <string name="show_wrapped_card">Show Wrapped card</string>
-    <string name="skip_silence_desc">Fast-forward through silent parts of songs</string>
-    <string name="skip_silence_instant">Instantly skip silence</string>
-    <string name="skip_silence_instant_desc">Jump ahead during silent moments instead of speeding up playback</string>
 
     <string name="advanced_login">Log in with token</string>
     <string name="token_hidden">Tap to show token</string>
@@ -192,16 +120,7 @@
     <string name="general">General</string>
     <string name="proxy">Proxy</string>
     <string name="default_lib_chips">Change default library chip</string>
-    <string name="set_quick_picks">Set quick picks</string>
-    <string name="last_song_listened">Based on the last song you listened to</string>
-    <string name="app_language">App language</string>
-    <string name="lyrics_provider_priority">Lyrics provider priority</string>
     <string name="lyrics_provider_priority_desc">Drag to reorder providers by preference. Higher position means higher priority</string>
-    <string name="experimental_lyrics">Experimental lyrics</string>
-    <string name="experimental_lyrics_desc">Enable the new experimental lyrics component with enhanced animations and performance</string>
-    <string name="experimental_lyrics_beta_title">Experimental feature</string>
-    <string name="experimental_lyrics_beta_message">The new lyrics component is currently in development and may contain bugs. Are you sure you want to enable it?</string>
-    <string name="config_proxy">Configure proxy</string>
     <string name="proxy_username">Proxy username</string>
     <string name="proxy_password">Proxy password</string>
     <string name="enable_authentication">Enable authentication</string>
@@ -209,16 +128,9 @@
 
     <string name="auto_radio_queue">Auto radio queue</string>
     <string name="auto_radio_queue_desc">Automatically create a radio queue when playing a song from search or home</string>
-    <string name="enable_similar_content">Enable similar content</string>
-    <string name="similar_content_desc">Automatically adds more similar songs when the end of the queue is reached</string>
-    <string name="persistent_shuffle_title">Persistent shuffle</string>
     <string name="persistent_shuffle_desc">Keep shuffle enabled when starting new songs or playlists</string>
-    <string name="remember_shuffle_and_repeat">Remember shuffle and repeat</string>
-    <string name="remember_shuffle_and_repeat_desc">Remember shuffle and repeat settings when the app is restarted</string>
     <string name="percentage_format">%d%%</string>
 
-    <string name="import_online">Import an M3U playlist</string>
-    <string name="import_csv">Import a CSV playlist</string>
     <string name="playlist_unavailable">Playlist unavailable</string>
     <string name="playlist_created_locally">YouTube sync failed. Playlist created locally.</string>
     <string name="playlist_add_local_to_synced_note">NOTE: Adding local songs to synced or remote playlists is not supported. Any other combination is valid</string>
@@ -231,16 +143,13 @@
     <string name="export_option_save">Save to Documents</string>
 
     <string name="auto_download_on_like">Auto-download on like</string>
-    <string name="auto_download_on_like_desc">Automatically download songs when you like them</string>
 
-    <string name="swipe_sensitivity">Mini-player swipe sensitivity</string>
     <string name="sensitivity_percentage">%1$d%%</string>
 
     <string name="clear_song_cache_dialog">Are you sure you want to clear all cached songs?</string>
     <string name="clear_image_cache_dialog">Are you sure you want to clear all cached images?</string>
     <string name="clear_downloads_dialog">Are you sure you want to clear all downloads?</string>
 
-    <string name="disable">Disable</string>
 
     <string name="not_logged_in_youtube">Not logged in to YouTube</string>
 
@@ -251,12 +160,8 @@
     <string name="changelog">Changelog</string>
     <string name="changelog_empty">No changelogs available</string>
     <string name="github_releases_url">https://github.com/ImAxRay/arc/releases</string>
-    <string name="list_bullet">•</string>
     <string name="view_on_github">View on GitHub</string>
-    <string name="current_version">Current version</string>
     <string name="version_format">Version: %s</string>
-    <string name="update_settings">Update settings</string>
-    <string name="check_for_updates_title">Check for updates</string>
     <string name="checking_for_updates">Checking for updates…</string>
     <string name="latest_version_format">Latest: %s</string>
     <string name="check_for_updates_button">Check for updates</string>
@@ -270,7 +175,6 @@
     <string name="past_month">Past month</string>
     <string name="past_year">Past year</string>
     <string name="top_length">My Top list length</string>
-    <string name="history_duration">History duration</string>
     <string name="information">Information</string>
     <string name="description">Description</string>
     <string name="views">Views</string>
@@ -289,8 +193,6 @@
     <string name="sleep_timer_default_set">Sleep timer default set to %d minutes</string>
     <string name="enable_automatic_sleeptimer">Enable automatic sleep timer</string>
     <string name="sleeptimer_description">Automatically starts the sleep timer at a set time using the default duration</string>
-    <string name="sleep_timer_repeat_description">Set a recurring day and time for the sleep timer to activate automatically</string>
-    <string name="sleep_timer_repeat">Repeat</string>
     <string name="sleep_timer_daily">Daily</string>
     <string name="sleep_timer_weekdays">Monday to Friday</string>
     <string name="sleep_timer_weekdays_weekends">Weekdays / Weekends</string>
@@ -342,17 +244,11 @@
     <string name="alarm_battery_optimization_desc">Disable battery optimization for more reliable alarm behavior in the background</string>
 
     <!-- Player Settings -->
-    <string name="disable_load_more_when_repeat_all">Disable auto-load in repeat all mode</string>
-    <string name="disable_load_more_when_repeat_all_desc">Don\'t automatically load more songs or similar content when repeat all is enabled</string>
     <string name="pause_music_when_media_is_muted">Pause music when media is muted</string>
     <string name="resume_on_bluetooth_connect">Resume on Bluetooth connection</string>
-    <string name="keep_screen_on_when_player_is_expanded">Keep screen on when player is expanded</string>
 
     <string name="crossfade">Crossfade</string>
     <string name="crossfade_desc">Fades out the current song as the next one fades in</string>
-    <string name="crossfade_duration">Crossfade duration</string>
-    <string name="crossfade_gapless">Disable for gapless albums</string>
-    <string name="crossfade_gapless_desc">Skip crossfade for albums designed to play without gaps</string>
 
     <!-- Romanization Settings -->
     <string name="lyrics_romanize_title">Romanization</string>
@@ -364,11 +260,6 @@
     <string name="lyrics_offset">Lyrics offset</string>
 
     <!-- Material 3 Settings Sections -->
-    <string name="settings_section_ui">Interface</string>
-    <string name="settings_section_privacy">Privacy &amp; Security</string>
-    <string name="settings_section_player_content">Player &amp; Content</string>
-    <string name="settings_section_storage">Storage &amp; Data</string>
-    <string name="settings_section_system">System &amp; About</string>
 
     <!-- Updater -->
     <string name="updater">Updater</string>
@@ -379,24 +270,14 @@
     <string name="update_action">Update</string>
     <string name="update_channel_name">App updates</string>
     <string name="update_channel_desc">Notifications about new app versions</string>
-    <string name="kmp_upgrade_title">Metrolist KMP %s is available</string>
-    <string name="kmp_upgrade_warning">Metrolist KMP is still in development. You may encounter bugs or incomplete features.</string>
-    <string name="kmp_upgrade_action">Try KMP</string>
     <string name="kmp_upgrade_later">Not now</string>
 
     <!-- Offload -->
-    <string name="audio_offload">Enable audio offload</string>
-    <string name="audio_offload_description">Uses the hardware audio offload path for playback. Disabling this may increase battery usage, but can help if you experience issues with playback or audio post-processing</string>
-    <string name="audio_offload_disabled_by_crossfade">Disabled because crossfade is active</string>
 
     <!-- Varispeed -->
     <string name="speed">Playback Speed</string>
-    <string name="varispeed">Enable varispeed</string>
-    <string name="varispeed_description">Link pitch to playback speed, resulting in tape-style speedup and slowdown effects</string>
 
     <!-- AudioTrack Playback Parameters -->
-    <string name="audio_track_playback_params">Use hardware audio processing</string>
-    <string name="audio_track_playback_params_description">Use Android\'s AudioTrack for speed/pitch changes instead of software processing. More reliable for extreme pitch values</string>
 
     <!-- Google Cast -->
     <string name="google_cast">Google Cast</string>
@@ -416,12 +297,9 @@
     <string name="last_fm_send_likes_description">Love or unlove songs in Last.fm when you like or unlike them in Arc</string>
     <string name="logging_in">Logging in…</string>
 
-    <string name="scrobbling_configuration">Scrobbling configuration</string>
     <string name="scrobble_min_track_duration">Scrobble songs longer than (seconds)</string>
     <string name="scrobble_delay_percent">Scrobble delay (percentage)</string>
     <string name="scrobble_delay_minutes">Scrobble delay (minutes)</string>
-    <string name="hide_video_songs">Hide video songs</string>
-    <string name="hide_youtube_shorts">Hide YouTube Shorts</string>
 
     <string name="details_desc">View the song\'s details</string>
     <string name="edit_desc">Edit the title or artist</string>
@@ -434,17 +312,10 @@
     <string name="refetch_desc">Refresh metadata from YouTube Music</string>
     <string name="share_desc">Share a link to this item</string>
     <string name="delete_desc">Permanently remove this item</string>
-    <string name="advanced_desc">Adjust the song\'s tempo and pitch</string>
-    <string name="equalizer_desc">Open the audio equalizer</string>
-    <string name="mini_player">Mini-player</string>
-    <string name="mini_player_background_style">Mini-player background style</string>
-    <string name="transparent">Transparent</string>
-    <string name="mini_player_background_not_available">Unavailable when the new mini-player design is disabled</string>
     <string name="cache_size_warning_title">Hold on!</string>
     <string name="cache_size_warning_message">The limit you\'ve chosen (%1$s) is smaller than what the app is currently using. Continuing may cause some cached %2$s to be removed. Proceed anyway?</string>
     <string name="cache_size_warning_confirm">Continue</string>
 
-    <string name="lyrics_animation_style_title">Word-by-word animation style</string>
     <string name="none">None</string>
     <string name="album_art_for">Album art for %s</string>
     <string name="wrapped_total_albums_title">You\'ve listened to</string>
@@ -487,7 +358,6 @@
     <string name="no_profiles">No equalizer profiles</string>
     <string name="import_profile">Import profile</string>
     <string name="system_equalizer">System equalizer</string>
-    <string name="system_equalizer_desc">Open Android\'s built-in equalizer</string>
     <string name="eq_disabled">Disabled</string>
     <string name="eq_wizard">AutoEQ Wizard</string>
     <string name="eq_download_db">Download AutoEQ database (17 MB)</string>
@@ -546,11 +416,13 @@
     <string name="no_song_playing">No song playing</string>
     <string name="tap_to_open">Tap to open Arc</string>
     <string name="arc_widget_name">Arc</string>
-    <string name="arc_widget_description">Now playing on the Arc line. Resize it: small is cover and play, tall adds your speed dial</string>
-    <string name="arc_widget_playing">Now playing</string>
-    <string name="arc_widget_paused">Paused</string>
-    <string name="arc_dial_widget_description">Your speed dial on the home screen, from one tile up to twelve</string>
-    <string name="arc_vinyl_widget_description">A record that spins while you play, with skips and shuffle</string>
+    <string name="arc_widget_description">Your song as a record, in its cover\'s colours. Resize it: small is just the record</string>
+    <string name="arc_widget_section">Widget</string>
+    <string name="arc_widget_style">Widget background</string>
+    <string name="arc_widget_style_matte">Matte hardware</string>
+    <string name="arc_widget_style_bleed">Vinyl bleed</string>
+    <string name="arc_widget_small_progress">Small widget progress</string>
+    <string name="arc_widget_small_progress_desc">Wrap the Arc progress line around the vinyl on the small widget</string>
     <string name="previous">Previous</string>
     <string name="play_pause">Play/Pause</string>
     <string name="next">Next</string>
@@ -578,8 +450,6 @@
     <string name="listen_together_room_code">Room code</string>
     <string name="listen_together_you_are_host">You are the host</string>
     <string name="listen_together_you_are_guest">You are a guest</string>
-    <string name="mute">Mute</string>
-    <string name="unmute">Unmute</string>
     <string name="listen_together_join_requests">Join requests</string>
     <string name="listen_together_view_logs">View logs</string>
     <string name="listen_together_view_logs_desc">Debug connection events and messages</string>
@@ -621,7 +491,6 @@
     <string name="reject">Reject</string>
     <string name="clear">Clear</string>
     <string name="copy">Copy</string>
-    <string name="change">Change</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="not_set">Not set</string>
     <string name="hosting_room">Hosting room</string>
@@ -732,8 +601,6 @@
     <string name="play_all">Play all</string>
     <string name="enable_high_refresh_rate">Enable high refresh rate</string>
     <string name="enable_high_refresh_rate_desc">Forces the display to run at its highest supported refresh rate (e.g. 120Hz)</string>
-    <string name="enable_landscape_scaling">Landscape Scaling</string>
-    <string name="enable_landscape_scaling_desc">Scale UI in landscape mode for larger screens</string>
 
     <!-- Music Recognition -->
     <string name="recognize_music">Recognize music</string>
@@ -813,8 +680,6 @@
     <string name="unpin_from_speed_dial">Unpin from speed dial</string>
     <string name="pin">Pin</string>
     <string name="unpin">Unpin</string>
-    <string name="randomize_home_order">Randomize home screen order</string>
-    <string name="randomize_home_order_desc">Randomly reorder home screen sections using weighted priorities</string>
 
     <!-- Daily Discover -->
     <string name="daily_discover_sounds_like">Sounds like %1$s</string>
@@ -831,27 +696,10 @@
     <string name="logout_clear">Clear</string>
 
     <!-- Credits / About Screen -->
-    <string name="credits_lead_developer">Lead developer</string>
-    <string name="credits_collaborator">Collaborator</string>
-    <string name="credits_collaborators_section">Collaborators</string>
-    <string name="credits_license_name">GNU General Public License v3.0</string>
-    <string name="credits_license_desc">Free, open-source software. You may use, study, share, and improve it</string>
-    <string name="credits_discord">Discord server</string>
-    <string name="credits_telegram">Telegram channel</string>
-    <string name="credits_view_repo">View repository</string>
-    <string name="buy_mo_a_coffee">Buy me a coffee!</string>
-    <string name="community_and_info">Community &amp; Info</string>
-    <string name="metrolist">METROLIST</string>
-    <string name="wanna_play_favorite_song">Want to play their favorite song?</string>
-    <string name="yeah">Yeah!</string>
-    <string name="stands_with_palestine">This project stands with Palestine 🇵🇸</string>
 
     <!-- Podcasts -->
     <string name="filter_podcasts">Podcasts</string>
     <string name="view_podcast">View podcast</string>
-    <string name="podcast_channels">Podcast channels</string>
-    <string name="latest_episodes">Latest episodes</string>
-    <string name="your_shows">Your shows</string>
     <string name="new_episodes">New episodes</string>
     <string name="episodes_for_later">Episodes for later</string>
     <string name="save_episode_for_later">Save for later</string>
@@ -904,16 +752,11 @@
 
     <!-- Android Auto settings -->
     <string name="android_auto">Android Auto</string>
-    <string name="android_auto_visible_sections">Visible sections</string>
-    <string name="android_auto_reorder_hint">Tap a section to enable or disable it.\nLong-press the drag handle to reorder. The first section will be shown by default</string>
     <string name="android_auto_youtube_playlists">Show YouTube suggested playlists</string>
     <string name="android_auto_youtube_playlists_desc">Show YouTube Music recommended playlists in the playlists section while browsing with Android Auto</string>
     <string name="android_auto_target_playlist">Quick-add destination</string>
     <string name="android_auto_target_playlist_auto">Not set</string>
     <string name="android_auto_target_playlist_not_set">No playlist selected. Choose one in Android Auto settings</string>
-    <string name="android_auto_search_options">Search options</string>
-    <string name="android_auto_search_local_songs_limit">Songs search limit</string>
-    <string name="android_auto_search_local_songs_limit_desc">Limit the number of local songs shown in the search results. It is recommended to not set unlimited to prevent memory crashes</string>
 
     <!-- Stats time transfer -->
     <string name="time_transfer_title">Time transfer</string>
@@ -925,12 +768,8 @@
     <string name="song_dropdown_more_results">Keep typing to narrow results (%d more)</string>
 
     <!-- Player and Audio Settings -->
-    <string name="autoplay">Autoplay</string>
-    <string name="autoplay_desc">Automatically play the next song when the current one ends</string>
 
     <!-- Accessibility -->
-    <string name="back">Back</string>
-    <string name="clear_search">Clear search</string>
     <string name="close_chip">Close</string>
     <string name="switch_to_list_view">Switch to list view</string>
     <string name="switch_to_grid_view">Switch to grid view</string>
@@ -949,28 +788,10 @@
     <string name="authentication_data_extraction_failed">Couldn\'t read the YouTube Music session. Please try again.</string>
     <string name="login_failed_with_error">Login failed: %1$s</string>
     <string name="stream_client">Stream client</string>
-    <string name="format_player_hash">Player hash</string>
-    <string name="format_cipher_support_added">Cipher support added</string>
-    <string name="not_applicable">N/A</string>
 
     <!-- Stream sources -->
     <string name="enable_dynamic_icon">Dynamic icon colors</string>
     <string name="enable_dynamic_icon_desc">Use dynamic theme colors for the app icon. When disabled, the icon uses solid colors.</string>
-    <string name="stream_sources">Stream sources</string>
-    <string name="stream_source_order">Stream order</string>
-    <string name="stream_source_web_clients">Web clients</string>
-    <string name="stream_source_native_clients">Native clients</string>
-    <string name="stream_source_creator_clients">Creator clients</string>
-    <string name="stream_source_web_remix">WEB_REMIX</string>
-    <string name="stream_source_web_remix_desc">Primary client. Authenticated; covers most tracks.</string>
-    <string name="stream_source_tvhtml5">TVHTML5</string>
-    <string name="stream_source_tvhtml5_desc">TV client. Reliable fallback.</string>
-    <string name="stream_source_visionos">visionOS</string>
-    <string name="stream_source_visionos_desc">Apple Vision. No throttle gate; very reliable.</string>
-    <string name="stream_source_android_vr">Android VR</string>
-    <string name="stream_source_android_vr_desc">Android VR clients (all versions).</string>
-    <string name="stream_source_web_creator">WEB_CREATOR</string>
-    <string name="stream_source_web_creator_desc">Creator web client.</string>
     <string name="top_result">Top result</string>
     <string name="other">Other</string>
     <string name="settings_search">Search settings</string>
@@ -994,9 +815,7 @@
     <string name="arc_undislike_desc">It\'s disliked and gets skipped</string>
     <string name="arc_quality_wifi">Quality on Wi-Fi</string>
     <string name="arc_quality_mobile">Quality on mobile data</string>
-    <string name="arc_quality_mobile_desc">Also used on hotspots and other metered connections</string>
     <string name="arc_quality_download">Download quality</string>
-    <string name="arc_quality_download_desc">The same on any connection</string>
     <string name="arc_more">More</string>
     <string name="arc_next">Next</string>
     <string name="arc_queue">Queue</string>
@@ -1050,10 +869,11 @@
     <string name="arc_layout_thumb_desc">Big controls under your thumb</string>
     <string name="arc_layout_mini">Mini</string>
     <string name="arc_layout_mini_desc">Small controls in the corner</string>
-    <string name="arc_menu_more_desc">Tempo and pitch, copy link, system equalizer</string>
+    <string name="arc_menu_more_desc">Library, tempo and pitch, set artist, Listen Together</string>
     <string name="arc_settings_library_search">Library &amp; search</string>
     <string name="arc_home_background_field">Field</string>
     <string name="arc_home_background_blades">Blades</string>
+    <string name="arc_home_background_lights">Lights</string>
     <string name="arc_home_background_waves">Waves</string>
     <string name="arc_home_background_off">Off</string>
     <string name="arc_search_mic_desc">Recognise a song from the search bar. Holding Search does the same.</string>
@@ -1063,6 +883,7 @@
     <string name="arc_hint_lyrics_hold">Hold the lyrics button to open this menu straight away.</string>
     <string name="arc_hint_got_it">Got it</string>
     <string name="arc_hint_bundled_lyrics">To read lyrics, tap here</string>
+    <string name="arc_hint_mini_cover_pause">Tap the cover to pause or play.</string>
     <string name="arc_recent_settings">RECENTLY CHANGED</string>
     <string name="arc_recognised">Found it</string>
     <string name="arc_eq_label">EQ</string>
@@ -1074,7 +895,6 @@
     <string name="filter_on_device">On device</string>
     <string name="arc_beta">Beta</string>
     <string name="arc_set_artist">Set artist</string>
-    <string name="arc_share_file">Share file</string>
     <string name="arc_share_file_preparing">Getting the file ready…</string>
     <string name="arc_set_artist_desc">Any name, an artist you have or a new one; separate several with commas</string>
     <string name="arc_drive">Google Drive</string>
@@ -1088,7 +908,6 @@
     <string name="arc_drive_browse">Browse</string>
     <string name="arc_drive_my_drive">My Drive</string>
     <string name="arc_drive_shared">Shared with me</string>
-    <string name="arc_drive_back">Back</string>
     <string name="arc_drive_use_folder">Use this folder</string>
     <string name="arc_drive_cant_open">Can\'t open</string>
     <string name="arc_drive_unreachable">Some picked folders show nothing, so no songs were removed. Folders only open with Whole folders.</string>
@@ -1104,12 +923,92 @@
     <string name="arc_addons">Source add-ons</string>
     <string name="arc_addons_on">Play from add-ons first</string>
     <string name="arc_addons_on_desc">Each song is looked up in your add-ons before YouTube, for example to get lossless audio. Add-ons can stop working at any time</string>
+    <string name="arc_addons_only">Add-ons only (no YouTube fallback)</string>
+    <string name="arc_addons_only_desc">Test mode · Stops with an error instead of falling back to YouTube if no add-on matches</string>
     <string name="arc_addon_address">Add-on address</string>
     <string name="arc_addon_hint">The add-on\'s web address or its manifest.json link</string>
     <string name="arc_addon_add">Add</string>
+    <string name="arc_source_order">Play from</string>
+    <string name="arc_source_downloads">Downloads</string>
+    <string name="arc_source_downloaded">Downloaded</string>
+    <string name="arc_source_order_hint">Songs play from the first source that has them. Hold a row and drag it to change the order</string>
+    <string name="arc_addon_copy_address">Copy address</string>
+    <string name="arc_addon_notes">Add-on notes</string>
+    <string name="arc_addon_notes_desc">The player shows where each song plays from, and why an add-on didn\'t play it</string>
+    <string name="arc_source_cached">saved on phone, no add-on asked</string>
+    <string name="arc_source_offline">offline, add-ons not asked</string>
+    <string name="arc_addon_limits">Limits</string>
+    <string name="arc_addon_limits_on">Limit credits</string>
+    <string name="arc_addon_limits_desc">When the credits run out, songs play from the next source until they refill. Read-ahead skips this add-on, so only the playing song and the next one in the queue cost credits</string>
+    <string name="arc_addon_credits">Credits</string>
+    <string name="arc_addon_per_song">Per song</string>
+    <string name="arc_addon_per_search">Per search</string>
+    <string name="arc_addon_refill">Refill</string>
+    <string name="arc_refill_day">Daily</string>
+    <string name="arc_refill_week">Weekly</string>
+    <string name="arc_refill_month">Monthly</string>
+    <string name="arc_refill_never">Never</string>
+    <string name="arc_addon_credits_left">%1$s of %2$s credits left</string>
+    <string name="arc_addon_credits_left_now">Left now</string>
+    <string name="arc_addon_credits_note">Arc counts 1 per song the first time each period, found or not. If the service shows another number, type it into Left now</string>
+    <string name="arc_source_youtube">YouTube</string>
+    <string name="arc_source_youtube_desc">Always last, when nothing above has the song</string>
+    <string name="arc_addon_history">Keep add-on history</string>
+    <string name="arc_addon_history_desc">Each add-on keeps a list of songs that played from it and songs it didn\'t have</string>
+    <string name="arc_addon_lists">Played and missed</string>
+    <string name="arc_addon_played">Played</string>
+    <string name="arc_addon_missed">Missed</string>
+    <string name="arc_addon_played_desc">Songs that played from this add-on.</string>
+    <string name="arc_addon_missed_desc">Songs this add-on didn\'t have when Arc asked. Playing them from here asks it again.</string>
+    <string name="arc_addon_stats">Played %1$d · Missed %2$d</string>
+    <string name="arc_addon_has">Has %1$d songs · checked %2$s</string>
+    <string name="arc_addon_played_from">played from %s</string>
+    <string name="arc_addon_here_now">here now</string>
+    <string name="arc_addon_clear_list">Clear list</string>
+    <string name="arc_addon_clear_confirm">Clear all %d songs from this list?</string>
+    <string name="arc_addon_now_on">Now on %s</string>
+    <string name="arc_addon_skip">Skip missed songs</string>
+    <string name="arc_addon_skip_desc">After this add-on didn\'t have a song, Arc doesn\'t ask it about that song again for this long. Playing its Missed list always asks again.</string>
+    <string name="arc_skip_never">Never skip</string>
+    <string name="arc_skip_forever">Skip forever</string>
+    <string name="arc_skip_for">Skip for %s</string>
+    <plurals name="arc_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="arc_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="arc_weeks">
+        <item quantity="one">%d week</item>
+        <item quantity="other">%d weeks</item>
+    </plurals>
+    <plurals name="arc_months">
+        <item quantity="one">%d month</item>
+        <item quantity="other">%d months</item>
+    </plurals>
+    <string name="arc_addons_setup">Setup</string>
+    <string name="arc_addons_share">Share setup</string>
+    <string name="arc_addons_share_desc">A link or file with your add-ons, their Limits and skip settings</string>
+    <string name="arc_addons_share_link">Share link</string>
+    <string name="arc_addons_share_file">Share file</string>
+    <string name="arc_addons_share_warning">Add-on addresses can hold a private key. Anyone with the link or file can use the add-ons you tick, and spend their credits.</string>
+    <string name="arc_addons_import">Import setup</string>
+    <string name="arc_addons_import_desc">From a shared link, a code or a file</string>
+    <string name="arc_addons_import_paste">Link or code</string>
+    <string name="arc_addons_import_file">Choose file</string>
+    <string name="arc_addons_import_next">Next</string>
+    <string name="arc_addons_import_none">No add-on setup found</string>
+    <string name="arc_addons_import_title">Add these add-ons?</string>
+    <plurals name="arc_addons_import_done">
+        <item quantity="one">Added %d add-on</item>
+        <item quantity="other">Added %d add-ons</item>
+    </plurals>
     <string name="arc_addons_note">Arc comes with no add-ons. Only add sources you are allowed to use, ideally ones that sign in with your own account.</string>
     <string name="arc_audio_details">Audio details in the player</string>
     <string name="arc_audio_details_desc">Codec and bitrate next to the time, or bit depth and sample rate for lossless</string>
+    <string name="arc_audio_details_keywords">technical, nerds, data, stats, codec, bitrate, sample rate, bit depth, quality</string>
     <string name="arc_settings_listening">Listening</string>
     <string name="arc_settings_look">Look</string>
     <string name="arc_settings_sources">Music sources</string>
@@ -1187,7 +1086,6 @@
     <string name="arc_snippet">Snippet</string>
     <string name="arc_snippet_lock">Slide up to lock</string>
     <string name="arc_snippet_locked">Tap ■ to stop</string>
-    <string name="arc_snippet_max">Up to %d s</string>
     <string name="arc_snippet_length">Length</string>
     <string name="arc_snippet_voice">Your voice</string>
     <string name="arc_snippet_song">Song</string>
@@ -1214,16 +1112,11 @@
     <string name="arc_triage_stamp_out">Out</string>
     <string name="arc_triage_undo">Undo</string>
     <string name="arc_triage_left_out_count">Left out · %d</string>
-    <string name="arc_triage_keep_longer">Keep everything over %d min</string>
     <string name="arc_triage_keep_all">Keep all</string>
     <string name="arc_triage_whole_folder">Whole folder · %d files</string>
-    <string name="arc_triage_format">Format</string>
     <string name="arc_left_out_title">Left-out files</string>
     <string name="arc_triage_done">All sorted</string>
     <string name="arc_triage_done_desc">Kept songs stay in your library and mixes. Left-out ones stay on your phone, just out of the way.</string>
-    <string name="arc_triage_length">Length</string>
-    <string name="arc_triage_added">Added</string>
-    <string name="arc_triage_folder">Folder</string>
     <string name="arc_triage_banner_desc">Swipe right to keep, left to leave out</string>
     <plurals name="arc_triage_banner">
         <item quantity="one">%d file to sort</item>
@@ -1235,10 +1128,6 @@
     <string name="arc_motion_covers_mobile_desc">Each clip is a few MB; it is kept, so a song\'s cover loads once</string>
     <string name="lyrics_tap_sync_hint">Or tap this line the moment you hear it start</string>
     <string name="lyrics_tap_sync_skip">Pick a later line</string>
-    <string name="arc_about_source">Arc source code</string>
-    <string name="arc_about_metrolist_source">Metrolist source code</string>
-    <string name="arc_about_metrolist_credit">Made Metrolist, which Arc is built on</string>
-    <string name="arc_about_metrolist_collaborators">Metrolist collaborators</string>
     <string name="arc_spotify_import">Import a Spotify playlist</string>
     <string name="arc_spotify_import_desc">Beta · Paste a playlist link; Arc finds each song on YouTube Music</string>
     <string name="arc_spotify_reading_playlist">Reading the Spotify playlist…</string>
@@ -1315,15 +1204,12 @@
     <string name="arc_home_time_left">%s left</string>
     <string name="arc_home_recents">Recents</string>
     <string name="arc_home_mood_mixes">Mood mixes</string>
-    <string name="arc_home_from_youtube">From YouTube</string>
     <string name="arc_home_setting_rows">Rows</string>
-    <string name="arc_home_setting_songs">Songs</string>
     <string name="arc_home_add_module">Add to Home</string>
     <string name="arc_home_done">Done</string>
     <string name="arc_home_edit">Edit Home</string>
     <string name="arc_home_hide">Hide</string>
     <string name="arc_home_module_hidden">%1$s hidden</string>
-    <string name="arc_home_reset_done">Home reset</string>
     <string name="arc_home_your_playlists">Your playlists</string>
     <string name="arc_home_group_yours">Yours</string>
     <string name="arc_home_group_discover">Discover</string>
@@ -1442,6 +1328,22 @@
     <string name="arc_skip_unplayable">Skip songs that can\'t play</string>
     <string name="arc_skip_unplayable_desc">Moves on to the next song instead of stopping</string>
     <string name="arc_download_liked">Download songs you like</string>
+    <string name="arc_download_liked_desc">Downloads songs as you like them. Already liked songs aren\'t downloaded automatically.</string>
+    <string name="arc_download_existing_liked">Download already liked songs</string>
+    <plurals name="arc_download_existing_liked_desc">
+        <item quantity="one">%1$d liked song isn\'t downloaded yet (~%2$s)</item>
+        <item quantity="other">%1$d liked songs aren\'t downloaded yet (~%2$s)</item>
+    </plurals>
+    <plurals name="arc_download_existing_liked_dialog">
+        <item quantity="one">Download %1$d liked song (about %2$s), or open Liked to pick specific ones?</item>
+        <item quantity="other">Download %1$d liked songs (about %2$s), or open Liked to pick specific ones?</item>
+    </plurals>
+    <string name="arc_download_size_estimate_range">%1$s avg, up to %2$s</string>
+    <string name="arc_downloading_progress">Downloading %1$d / %2$d</string>
+    <string name="arc_downloading_progress_failed">Downloading %1$d / %2$d (%3$d failed)</string>
+    <string name="arc_downloading_waiting_progress">%1$d / %2$d songs</string>
+    <string name="arc_downloading_more_songs">%1$s (+%2$d more)</string>
+    <string name="arc_open_liked">Open Liked</string>
     <string name="arc_sleep_auto_keywords">automatic sleep timer, repeat, schedule</string>
     <string name="arc_language">Language</string>
     <string name="arc_filters">Filters</string>
@@ -1483,4 +1385,128 @@
     <string name="arc_android_auto_tabs">Tabs in the car</string>
     <string name="arc_android_auto_tabs_hint">Tap to hide · hold to move · top opens first</string>
     <string name="arc_android_auto_browsing">Browsing</string>
+    <string name="arc_crossfade_keep_albums_gapless">Keep albums gapless</string>
+    <string name="arc_crossfade_keep_albums_gapless_desc">Skip crossfade between consecutive tracks on the same album unless overridden per album</string>
+    <string name="arc_crossfade_keep_albums_gapless_keywords">gapless, album crossfade, smooth transitions</string>
+    <string name="arc_album_transitions">Album transitions</string>
+    <string name="arc_album_transitions_default">Follow global setting</string>
+    <string name="arc_album_transitions_gapless">Always gapless</string>
+    <string name="arc_album_transitions_crossfade">Crossfade</string>
+    <string name="arc_album_transitions_crossfade_s">Crossfade · %1$ds</string>
+    <string name="arc_album_transitions_use_global">Use global duration (%1$ds)</string>
+    <string name="arc_ab_loop">A–B loop</string>
+    <string name="arc_ab_loop_desc">Replay a chosen section of this song on loop</string>
+    <string name="arc_ab_loop_off">Off</string>
+    <string name="arc_ab_loop_set_a">Set A here</string>
+    <string name="arc_ab_loop_set_b">Set B here</string>
+    <string name="arc_ab_loop_clear">Clear loop</string>
+    <string name="arc_ab_loop_a_only">A at %1$s · tap to set B</string>
+    <string name="arc_ab_loop_range">%1$s – %2$s</string>
+    <string name="arc_ab_loop_point_a">Point A</string>
+    <string name="arc_ab_loop_point_b">Point B</string>
+    <string name="arc_ab_loop_reversed">%1$s ↺ %2$s (reversed)</string>
+    <string name="arc_ab_loop_bag_hint">Drag A or B onto the line, or tap to drop here</string>
+    <string name="arc_ab_loop_beat_snap">Beat snap</string>
+    <string name="arc_hint_repeat_hold">Hold Repeat to drag A &amp; B dots onto the line, or hold the line directly.</string>
+    <string name="arc_usb_bit_perfect">USB DAC bit-perfect</string>
+    <string name="arc_usb_bit_perfect_desc">Send lossless audio directly to supported USB DACs on Android 14+ (pauses EQ and normalization while active)</string>
+    <string name="arc_usb_bit_perfect_keywords">usb dac, bit perfect, lossless, hi-res, direct audio</string>
+    <string name="arc_triage_more">Song options</string>
+    <string name="arc_triage_folder_actions">Folder (%1$d)</string>
+    <string name="lyrics_time_action">Time</string>
+    <string name="lyrics_time_title">Time lyrics</string>
+    <string name="lyrics_time_individual">Time lines one by one</string>
+    <string name="lyrics_time_tap_next">Tap for next block</string>
+    <string name="lyrics_time_done">All blocks timed</string>
+    <string name="lyrics_time_restart">Start over</string>
+    <string name="lyrics_time_break">Break</string>
+    <string name="lyrics_time_undo">Undo</string>
+    <string name="lyrics_time_empty">Add lyrics text first in Edit, then come back here to tap-time each line.</string>
+    <string name="lyrics_time_progress">%1$d / %2$d timed</string>
+    <string name="lyrics_time_instrumental">Instrumental break</string>
+    <string name="lyrics_sync_now_label">Now</string>
+    <string name="lyrics_sync_next_label">Next</string>
+    <string name="lyrics_sync_waiting">Waiting for next line…</string>
+    <string name="lyrics_sync_earlier">Earlier</string>
+    <string name="lyrics_sync_auto">Auto</string>
+    <string name="lyrics_sync_later">Later</string>
+    <string name="lyrics_sync_not_synced_hint">These lyrics have no timestamps yet. Use Tap-to-Time to time each line while the song plays.</string>
+    <string name="lyrics_editor_title">Edit lyrics</string>
+    <string name="lyrics_editor_placeholder">Paste or type lyrics here…</string>
+    <string name="lyrics_editor_stamp_time">Stamp time</string>
+    <string name="lyrics_editor_word_time">Word time</string>
+    <string name="lyrics_editor_effect_shout">Shout</string>
+    <string name="lyrics_editor_effect_bg">Ad-lib</string>
+    <string name="lyrics_editor_effect_v1">Left (V1)</string>
+    <string name="lyrics_editor_effect_v2">Right (V2)</string>
+    <string name="lyrics_editor_effect_all">Center</string>
+    <string name="lyrics_editor_effect_break">Break</string>
+    <string name="lyrics_editor_strip_times">Strip times</string>
+    <string name="lyrics_editor_effects_guide">Effects</string>
+    <string name="lyrics_editor_guide_time">[mm:ss.xx] — Line start time</string>
+    <string name="lyrics_editor_guide_word">&lt;mm:ss.xx&gt; — Word-by-word karaoke timing</string>
+    <string name="lyrics_editor_guide_shout">{shout} — Giant bounce text + floating balloons</string>
+    <string name="lyrics_editor_guide_bg">{bg} — Smaller italic background vocal / ad-lib</string>
+    <string name="lyrics_editor_guide_agents">{agent:v1} left · {agent:v2} right · {agent:v1000} center</string>
+    <string name="lyrics_editor_guide_break">[mm:ss.xx] empty line — Instrumental dots (gaps &gt; 4s)</string>
+    <string name="lyrics_editor_stats_synced">%1$d lines · Synced</string>
+    <string name="lyrics_editor_stats_word_synced">%1$d lines · Word-synced</string>
+    <string name="lyrics_editor_stats_plain">%1$d lines · Plain</string>
+    <string name="lyrics_search_providers">Search providers</string>
+    <string name="lyrics_import_from_link">Import from link</string>
+    <string name="lyrics_import_url_label">Lyrics webpage or .lrc link</string>
+    <string name="lyrics_import_url_placeholder">https://genius.com/… or raw .lrc URL</string>
+    <string name="lyrics_import_fetch">Fetch lyrics</string>
+    <string name="lyrics_import_fetching">Fetching lyrics…</string>
+    <string name="lyrics_import_blocked">That site blocked automatic reading. Open it in your browser, copy the lyrics, and paste them in Edit.</string>
+    <string name="lyrics_import_failed">Couldn\'t read lyrics from that link: %1$s</string>
+    <string name="lyrics_import_open_browser">Open in browser</string>
+    <string name="lyrics_badge_word_synced">Word-synced</string>
+    <string name="lyrics_badge_synced">Synced</string>
+    <string name="lyrics_badge_plain">Plain</string>
+    <string name="lyrics_results_count">%1$d results</string>
+    <string name="lyrics_results_searching">Searching providers…</string>
+    <string name="lyrics_provider_desc_better">Word-by-word synced lyrics</string>
+    <string name="lyrics_provider_desc_lrclib">Fast community synced &amp; plain LRC</string>
+    <string name="lyrics_provider_desc_paxsenix">Word-synced, duets &amp; ad-libs</string>
+    <string name="lyrics_provider_desc_kugou">Synced catalog, strong on Asian &amp; pop</string>
+    <string name="lyrics_provider_desc_lyricsplus">Multi-source synced &amp; word-timed</string>
+    <string name="lyrics_provider_desc_zemer">Community synced lyrics</string>
+    <string name="lyrics_provider_desc_yt_sub">YouTube captions (fallback)</string>
+    <string name="lyrics_provider_desc_yt">YouTube plain lyrics (fallback)</string>
+    <string name="lyrics_mode_blocks">Blocks</string>
+    <string name="lyrics_mode_text">TXT</string>
+    <string name="lyrics_select_count">%1$d selected</string>
+    <string name="lyrics_select_before">Before</string>
+    <string name="lyrics_select_after">After</string>
+    <string name="lyrics_select_all">All</string>
+    <string name="lyrics_clear_effects">Clear FX</string>
+    <string name="lyrics_clear_times">Clear times</string>
+    <string name="lyrics_edit_line">Edit line</string>
+    <string name="lyrics_effect_picker_title">Choose effect</string>
+    <string name="lyrics_effect_hold_hint">Tap to apply · Hold to pick</string>
+    <string name="lyrics_blocks_empty_hint">No lyrics yet. Switch to TXT to paste or type lyrics, then switch back to Blocks to time and style them.</string>
+    <string name="arc_top_icons_mode_adaptive">Top icons: Adaptive</string>
+    <string name="arc_top_icons_mode_negative">Top icons: Negative</string>
+    <string name="arc_top_icons_mode_complementary">Top icons: Opposite color</string>
+    <string name="arc_top_icons_mode_classic">Top icons: Classic</string>
+    <string name="load_failed">Couldn\'t load this. Check your connection.</string>
+    <string name="lyrics_discard_changes">Discard your changes?</string>
+    <string name="lyrics_keep_editing">Keep editing</string>
+    <string name="arc_new_from_phone">New on this phone</string>
+    <string name="arc_new_from_drive">New from Drive</string>
+    <string name="arc_new_from_untitled">New from Untitled</string>
+    <string name="arc_new_songs">New songs</string>
+    <string name="arc_new_swipe_stack">Swipe new songs away together</string>
+    <string name="arc_new_swipe_stack_desc">Swiping the folded stack on Home clears all its cards. Off: one card at a time</string>
+    <string name="arc_new_play_all">Play all</string>
+    <string name="arc_new_keep_rest">Keep the other %1$d</string>
+    <string name="arc_new_replay">Replay last new songs notice</string>
+    <string name="arc_new_replay_desc">Show the last new songs bar on Home again</string>
+    <string name="arc_new_replay_empty">No previous new songs to replay</string>
+    <string name="arc_new_no_artist">No artist</string>
+    <string name="arc_new_more">+%1$d</string>
+    <string name="arc_source_phone">Phone</string>
+    <string name="arc_source_drive">Drive</string>
+    <string name="filter_recent">Recent</string>
 </resources>

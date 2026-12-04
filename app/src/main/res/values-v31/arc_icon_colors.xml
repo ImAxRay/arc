@@ -2,4 +2,5 @@
 <resources>
     <color name="arc_icon_dynamic_ground">@android:color/system_accent1_100</color>
     <color name="arc_icon_dynamic_ink">@android:color/system_accent1_900</color>
+    <color name="arc_icon_dynamic_dot">@android:color/system_accent1_500</color>
 </resources>

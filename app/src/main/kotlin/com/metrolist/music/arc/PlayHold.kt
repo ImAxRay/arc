@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -256,16 +257,17 @@ fun rememberPlayHold(
 @Composable
 fun PlayHoldOverlay(
     state: PlayHoldState,
-    centre: Offset,
-    inward: Boolean,
+    centre: () -> Offset,
     width: Float,
     content: Color,
-    ground: Color,
+    ground: () -> Color,
 ) {
     val density = LocalDensity.current
     val gapPx = with(density) { (PlaySize / 2 + 16.dp).toPx() }
     val speedShown by animateFloatAsState(if (state.speeding) 1f else 0f, ArcMotion.bouncy(), label = "holdSpeed")
     if (speedShown > 0.01f) {
+        val pos = centre()
+        val inward = pos.x > width / 2
         val widthPx = with(density) { 160.dp.toPx() }
         val edge = with(density) { 24.dp.toPx() }
         // Against the screen edge, as far from the arc as it can be, so a long name running along the arc never meets it.
@@ -274,7 +276,7 @@ fun PlayHoldOverlay(
             horizontalAlignment = if (inward) Alignment.Start else Alignment.End,
             modifier =
                 Modifier
-                    .offset { IntOffset(left.roundToInt(), (centre.y - 150.dp.toPx()).roundToInt()) }
+                    .offset { IntOffset(left.roundToInt(), (pos.y - 150.dp.toPx()).roundToInt()) }
                     .width(160.dp)
                     .graphicsLayer {
                         alpha = speedShown.coerceIn(0f, 1f)
@@ -287,22 +289,24 @@ fun PlayHoldOverlay(
         }
     }
 
-    HoldHint(state.hint, centre, inward, content, ground) {
+    HoldHint(state.hint, centre, width, content, ground) {
         hintDismissed = true
         state.hint = false
     }
 
     val presets = state.presets ?: return
+    val pos = centre()
+    val inward = pos.x > width / 2
     val slide = remember { Animatable(state.presetIndex.toFloat()) }
     LaunchedEffect(state.presetIndex) { slide.animateTo(state.presetIndex.toFloat(), ArcMotion.snappy()) }
     val rowPx = with(density) { EqRow.toPx() }
     val widthPx = with(density) { 168.dp.toPx() }
-    val left = if (inward) centre.x - gapPx - widthPx else centre.x + gapPx
+    val left = if (inward) pos.x - gapPx - widthPx else pos.x + gapPx
     Box(
         Modifier
-            .offset { IntOffset(left.roundToInt(), (centre.y - rowPx * (presets.size - slide.value) + rowPx / 2).roundToInt()) }
+            .offset { IntOffset(left.roundToInt(), (pos.y - rowPx * (presets.size - slide.value) + rowPx / 2).roundToInt()) }
             .width(168.dp)
-            .background(ground.copy(alpha = 0.92f), RoundedCornerShape(20.dp)),
+            .background(ground().copy(alpha = 0.92f), RoundedCornerShape(20.dp)),
     ) {
         Column {
             presets.asReversed().forEachIndexed { reversedIndex, preset ->
@@ -365,24 +369,33 @@ private val HoldHintTailInset = 28.dp
 
 /** A speech bubble rising from the play button that asks to be held, until the user has tried it. */
 @Composable
-private fun HoldHint(visible: Boolean, centre: Offset, inward: Boolean, bubble: Color, text: Color, onDismiss: () -> Unit) {
+private fun HoldHint(visible: Boolean, centre: () -> Offset, width: Float, bubble: Color, text: () -> Color, onDismiss: () -> Unit) {
     val shown by animateFloatAsState(if (visible) 1f else 0f, label = "holdHintGate")
     if (shown < 0.01f && !visible) return
+    val pos = centre()
+    val inward = pos.x > width / 2
     val density = LocalDensity.current
     val widthPx = with(density) { HintWidth.toPx() }
     val tailInset = with(density) { HoldHintTailInset.toPx() }
-    // The tail points at the button's inner shoulder, so the bubble runs inward and clears the buttons on the arc.
-    val tip = if (inward) centre.x - with(density) { 16.dp.toPx() } else centre.x + with(density) { 16.dp.toPx() }
+    var bubbleHeightPx by remember { mutableIntStateOf(0) }
+    // Point the tail directly at the play/pause button center and anchor right above its top edge.
+    val tip = pos.x
     val left = if (inward) tip - widthPx + tailInset else tip - tailInset
+    val fallbackHeightPx = with(density) { 58.dp.toPx() }
+    val gapPx = with(density) { 6.dp.toPx() }
     Box(
         Modifier
-            .offset { IntOffset(left.roundToInt(), (centre.y - PlaySize.toPx() / 2 - 64.dp.toPx()).roundToInt()) }
+            .offset {
+                val h = if (bubbleHeightPx > 0) bubbleHeightPx.toFloat() else fallbackHeightPx
+                IntOffset(left.roundToInt(), (pos.y - PlaySize.toPx() / 2 - h - gapPx).roundToInt())
+            }
             .width(HintWidth)
+            .onSizeChanged { bubbleHeightPx = it.height }
             .hintMotion(visible, if (inward) 1f - tailInset / widthPx else tailInset / widthPx)
             .clickable(interactionSource = null, indication = null, onClick = onDismiss)
             .hintBubble(bubble, HoldHintTailInset, tailAtEnd = inward),
     ) {
-        Text(stringResource(R.string.arc_hold_hint), style = MaterialTheme.typography.titleSmall, color = text)
+        Text(stringResource(R.string.arc_hold_hint), style = MaterialTheme.typography.titleSmall, color = text())
     }
 }
 

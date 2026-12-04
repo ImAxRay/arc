@@ -48,7 +48,6 @@ import com.metrolist.music.extensions.toggleRepeatMode
 import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.utils.dataStore
 import com.metrolist.music.utils.ArtistNameAliases
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.getArtistSeparator
 import com.metrolist.music.utils.joinToArtistString
 import com.metrolist.music.utils.reportException
@@ -191,12 +190,10 @@ constructor(
 
                 val children = when (parentId) {
                     MusicService.ROOT -> {
-                        val sectionsRaw = context.dataStore.get(
-                            AndroidAutoSectionsOrderKey,
-                            serializeSections(AndroidAutoSection.values().map { it to true })
-                        )
+                        val sectionsRaw = context.dataStore.data.first()[AndroidAutoSectionsOrderKey]
+                            ?: serializeSections(AndroidAutoSection.values().map { it to true })
                         val sections = deserializeSections(sectionsRaw)
-                        val showYoutubePlaylists = context.dataStore.get(AndroidAutoYouTubePlaylistsKey, false)
+                        val showYoutubePlaylists = context.dataStore.data.first()[AndroidAutoYouTubePlaylistsKey] ?: false
                         val rootItems = sections
                             .filter { (_, enabled) -> enabled }
                             .ifEmpty { listOf(AndroidAutoSection.LIKED to true) }
@@ -260,7 +257,7 @@ constructor(
                         }
                     }
                     MusicService.YOUTUBE_PLAYLIST -> {
-                        if (!context.dataStore.get(AndroidAutoYouTubePlaylistsKey, false)) {
+                        if (!(context.dataStore.data.first()[AndroidAutoYouTubePlaylistsKey] ?: false)) {
                             emptyList()
                         } else {
                             try {
@@ -310,8 +307,8 @@ constructor(
                                 try {
                                     val songs = YouTube.playlist(playlistId).getOrNull()?.songs
                                         ?.take(100)
-                                        ?.filterExplicit(context.dataStore.get(HideExplicitKey, false))
-                                        ?.filterVideoSongs(context.dataStore.get(HideVideoSongsKey, false))
+                                        ?.filterExplicit(context.dataStore.data.first()[HideExplicitKey] ?: false)
+                                        ?.filterVideoSongs(context.dataStore.data.first()[HideVideoSongsKey] ?: false)
                                         ?: emptyList()
 
                                     // Add shuffle item at the top
@@ -604,8 +601,8 @@ constructor(
                         .getOrNull()
                         ?.items
                         ?.filterIsInstance<SongItem>()
-                        ?.filterExplicit(context.dataStore.get(HideExplicitKey, false))
-                        ?.filterVideoSongs(context.dataStore.get(HideVideoSongsKey, false))
+                        ?.filterExplicit(context.dataStore.data.first()[HideExplicitKey] ?: false)
+                        ?.filterVideoSongs(context.dataStore.data.first()[HideVideoSongsKey] ?: false)
                         ?.filter { onlineSong ->
                             !allLocalSongs.any { localSong ->
                                 localSong.id == onlineSong.id ||
@@ -823,8 +820,8 @@ constructor(
                             .getOrNull()
                             ?.items
                             ?.filterIsInstance<SongItem>()
-                            ?.filterExplicit(context.dataStore.get(HideExplicitKey, false))
-                            ?.filterVideoSongs(context.dataStore.get(HideVideoSongsKey, false))
+                            ?.filterExplicit(context.dataStore.data.first()[HideExplicitKey] ?: false)
+                            ?.filterVideoSongs(context.dataStore.data.first()[HideVideoSongsKey] ?: false)
                             ?.filter { onlineSong ->
                                 !allLocalSongs.any { localSong ->
                                     localSong.id == onlineSong.id ||
@@ -863,14 +860,14 @@ constructor(
                             searchResults.firstOrNull { it.id == songId }
                         }
 
-                    if(context.dataStore.get(AutoRadioQueueKey, true)) {
+                    if(context.dataStore.data.first()[AutoRadioQueueKey] ?: true) {
                         val radioQueue = YouTubeQueue.radio(selectedSong?.toMediaMetadata() ?: return@future defaultResult)
                         val radioStatus = runCatching {
                             withContext(Dispatchers.IO) {
                                 radioQueue
                                     .getInitialStatus()
-                                    .filterExplicit(context.dataStore.get(HideExplicitKey, false))
-                                    .filterVideoSongs(context.dataStore.get(HideVideoSongsKey, false))
+                                    .filterExplicit(context.dataStore.data.first()[HideExplicitKey] ?: false)
+                                    .filterVideoSongs(context.dataStore.data.first()[HideVideoSongsKey] ?: false)
                             }
                         }.getOrNull()
 

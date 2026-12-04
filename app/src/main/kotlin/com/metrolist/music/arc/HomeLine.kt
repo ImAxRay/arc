@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.playback.PlayerConnection
 import kotlinx.coroutines.delay
 
@@ -65,14 +65,15 @@ private val SongInset = 22.dp
  */
 @Composable
 fun Modifier.homeLine(connection: PlayerConnection, track: Color, line: Color, uprightFromEnd: Dp): Modifier {
-    val isPlaying by connection.isPlaying.collectAsState()
-    val song by connection.mediaMetadata.collectAsState()
+    val isPlaying by connection.isPlaying.collectAsStateWithLifecycle()
+    val song by connection.mediaMetadata.collectAsStateWithLifecycle()
     // On a slow cold start Home shows before the service has its player.
-    val ready by connection.service.isPlayerReady.collectAsState()
+    val ready by connection.service.isPlayerReady.collectAsStateWithLifecycle()
     var progress by remember { mutableFloatStateOf(0f) }
     val songLengthPx = remember { floatArrayOf(0f) }
-    LaunchedEffect(isPlaying, song?.id, ready) {
-        if (!ready) return@LaunchedEffect
+    val expanded = ArcLineSignals.playerExpanded
+    LaunchedEffect(isPlaying, song?.id, ready, expanded) {
+        if (!ready || expanded) return@LaunchedEffect
         val player = connection.player
         while (true) {
             val duration = player.duration
@@ -85,7 +86,6 @@ fun Modifier.homeLine(connection: PlayerConnection, track: Color, line: Color, u
         }
     }
     val runIn = remember { Animatable(0f) }
-    val expanded = ArcLineSignals.playerExpanded
     LaunchedEffect(expanded) {
         if (expanded) return@LaunchedEffect
         runIn.snapTo(0f)

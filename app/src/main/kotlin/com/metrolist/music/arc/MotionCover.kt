@@ -42,12 +42,12 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.metrolist.music.utils.rememberPreference
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
+import com.metrolist.music.utils.ArcHttp
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import timber.log.Timber
@@ -78,13 +78,19 @@ object MotionCovers {
     private const val AGENT =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private const val MISS_TTL = 7 * 86_400_000L
+    private const val MAX_KNOWN = 512
 
     private val http by lazy {
-        OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build()
+        ArcHttp.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).build()
     }
     private val storefront by lazy { Locale.getDefault().country.lowercase(Locale.ROOT).takeIf { it.length == 2 } ?: "us" }
 
-    private val known = HashMap<String, Pair<String?, Long>>()
+    // locks guard state only; HTTP runs outside them
+    private val stateLock = Any()
+    private val tokenLock = Any()
+    private val known = object : LinkedHashMap<String, Pair<String?, Long>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String?, Long>>?) = size > MAX_KNOWN
+    }
     private var loaded = false
     private var token: String? = null
     private var tokenUntil = 0L
@@ -103,23 +109,27 @@ object MotionCovers {
     }
 
     /** The square motion cover (an HLS link) for the song's album, or null when Apple has none or can't be asked. */
-    @Synchronized
     fun find(context: Context, title: String, artist: String, album: String?): String? {
         if (title.isBlank() || artist.isBlank()) return null
-        load(context)
         val key = fold("$artist|${cut(title)}|${album?.let(::cut).orEmpty()}")
-        known[key]?.let { (url, at) -> if (url != null || System.currentTimeMillis() - at < MISS_TTL) return url }
+        synchronized(stateLock) {
+            load(context)
+            known[key]?.let { (url, at) -> if (url != null || System.currentTimeMillis() - at < MISS_TTL) return url }
+        }
         var result: Result<String?> = Result.failure(IllegalStateException("no token"))
         for (attempt in 0 until 3) {
             val bearer = token() ?: return null
             result = runCatching { lookup(title, artist, album, bearer) }
-            if (bearer !in refused) break
+            val wasRefused = synchronized(stateLock) { bearer in refused }
+            if (!wasRefused) break
         }
         result.onFailure { Timber.tag(TAG).w(it.message) }
         if (result.isFailure) return null
         val url = result.getOrNull()
-        known[key] = url to System.currentTimeMillis()
-        save(context)
+        synchronized(stateLock) {
+            known[key] = url to System.currentTimeMillis()
+            save(context)
+        }
         return url
     }
 
@@ -189,34 +199,40 @@ object MotionCovers {
             .replace(Regex("[^\\p{L}\\p{N}&,]+"), " ")
             .trim()
 
-    private fun token(): String? {
-        val now = System.currentTimeMillis()
-        token?.let { if (now < tokenUntil - 3_600_000L) return it }
-        if (now < nextTokenTry) return null
-        nextTokenTry = now + 30 * 60_000L
-        val page = runCatching { get("https://music.apple.com/us/browse", null) }.getOrNull() ?: return null
-        val scripts = Regex("/assets/index(?:-legacy)?[~-][A-Za-z0-9_-]+\\.js").findAll(page).map { it.value }.distinct()
-        for (path in scripts) {
-            val js = runCatching { get("https://music.apple.com$path", null) }.getOrNull() ?: continue
-            val found = Regex("ey[A-Za-z0-9_-]+\\.ey[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+").findAll(js).map { it.value }.distinct()
-                .mapNotNull { jwt ->
-                    runCatching {
-                        val parts = jwt.split(".")
-                        val head = String(Base64.getUrlDecoder().decode(parts[0]))
-                        val body = String(Base64.getUrlDecoder().decode(parts[1]))
-                        val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(body)?.groupValues?.get(1)?.toLong()?.times(1000)
-                            ?: return@runCatching null
-                        Triple(jwt, exp, "WebPlayKid" in head || "AMPWebPlay" in body)
-                    }.getOrNull()
+    private fun token(): String? =
+        synchronized(tokenLock) {
+            val now = System.currentTimeMillis()
+            synchronized(stateLock) {
+                token?.let { if (now < tokenUntil - 3_600_000L) return it }
+                if (now < nextTokenTry) return null
+                nextTokenTry = now + 30 * 60_000L
+            }
+            val page = runCatching { get("https://music.apple.com/us/browse", null) }.getOrNull() ?: return null
+            val scripts = Regex("/assets/index(?:-legacy)?[~-][A-Za-z0-9_-]+\\.js").findAll(page).map { it.value }.distinct()
+            for (path in scripts) {
+                val js = runCatching { get("https://music.apple.com$path", null) }.getOrNull() ?: continue
+                val refusedSnapshot = synchronized(stateLock) { refused.toSet() }
+                val found = Regex("ey[A-Za-z0-9_-]+\\.ey[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+").findAll(js).map { it.value }.distinct()
+                    .mapNotNull { jwt ->
+                        runCatching {
+                            val parts = jwt.split(".")
+                            val head = String(Base64.getUrlDecoder().decode(parts[0]))
+                            val body = String(Base64.getUrlDecoder().decode(parts[1]))
+                            val exp = Regex("\"exp\"\\s*:\\s*(\\d+)").find(body)?.groupValues?.get(1)?.toLong()?.times(1000)
+                                ?: return@runCatching null
+                            Triple(jwt, exp, "WebPlayKid" in head || "AMPWebPlay" in body)
+                        }.getOrNull()
+                    }
+                    .filter { it.second > now && it.first !in refusedSnapshot }.toList()
+                val best = found.firstOrNull { it.third } ?: found.firstOrNull() ?: continue
+                synchronized(stateLock) {
+                    token = best.first
+                    tokenUntil = best.second
                 }
-                .filter { it.second > now && it.first !in refused }.toList()
-            val best = found.firstOrNull { it.third } ?: found.firstOrNull() ?: continue
-            token = best.first
-            tokenUntil = best.second
-            return best.first
+                return best.first
+            }
+            return null
         }
-        return null
-    }
 
     private fun get(url: String, bearer: String?): String {
         val request = Request.Builder().url(url).header("User-Agent", AGENT).apply {
@@ -228,10 +244,12 @@ object MotionCovers {
         }.build()
         http.newCall(request).execute().use { response ->
             if ((response.code == 401 || response.code == 403) && bearer != null) {
-                refused += bearer
-                token = null
-                tokenUntil = 0
-                nextTokenTry = 0
+                synchronized(stateLock) {
+                    refused += bearer
+                    token = null
+                    tokenUntil = 0
+                    nextTokenTry = 0
+                }
             }
             if (!response.isSuccessful) error("http ${response.code}")
             return response.body.string()
@@ -271,8 +289,21 @@ object MotionCovers {
             ).also { cache = it }
         }
 
+    // Building or releasing a player costs ~20 ms of the main thread, right in the song-change frame, so they are reused.
+    private val idle = ArrayDeque<ExoPlayer>()
+
+    fun obtain(context: Context): ExoPlayer = idle.removeFirstOrNull() ?: player(context)
+
+    fun recycle(player: ExoPlayer) {
+        player.playWhenReady = false
+        player.stop()
+        player.clearMediaItems()
+        player.clearVideoSurface()
+        if (idle.size < 2) idle.addLast(player) else player.release()
+    }
+
     @OptIn(UnstableApi::class)
-    fun player(context: Context): ExoPlayer {
+    private fun player(context: Context): ExoPlayer {
         val upstream = OkHttpDataSource.Factory(http).setUserAgent(AGENT)
         val source = CacheDataSource.Factory().setCache(clipCache(context)).setUpstreamDataSourceFactory(upstream)
         return ExoPlayer.Builder(context)
@@ -323,14 +354,17 @@ fun MotionCover(
     val running = active && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     var shown by remember(clip) { mutableStateOf(false) }
     var aspect by remember(clip) { mutableFloatStateOf(1f) }
+    val listener = remember(clip) {
+        object : Player.Listener {
+            override fun onRenderedFirstFrame() { shown = true }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) aspect = videoSize.width.toFloat() / videoSize.height
+            }
+        }
+    }
     val player = remember(clip) {
-        MotionCovers.player(context.applicationContext).apply {
-            addListener(object : Player.Listener {
-                override fun onRenderedFirstFrame() { shown = true }
-                override fun onVideoSizeChanged(videoSize: VideoSize) {
-                    if (videoSize.width > 0 && videoSize.height > 0) aspect = videoSize.width.toFloat() / videoSize.height
-                }
-            })
+        MotionCovers.obtain(context.applicationContext).apply {
+            addListener(listener)
             setMediaItem(MediaItem.fromUri(clip))
             prepare()
         }
@@ -339,7 +373,8 @@ fun MotionCover(
     DisposableEffect(player) {
         onDispose {
             MotionCovers.liveFrame.value = null
-            player.release()
+            player.removeListener(listener)
+            MotionCovers.recycle(player)
         }
     }
     LaunchedEffect(player, running) { player.playWhenReady = running }

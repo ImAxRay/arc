@@ -17,7 +17,15 @@ fun HomeBackdropAsSet(paused: Boolean = false) {
     val style = rememberEnumPreference(ArcHomeBackgroundKey, HomeBackground.FIELD).value
     val colors = MaterialTheme.colorScheme
     val still = rememberVisualsStill()
-    HomeBackdrop(if (paused || still) HomeBackground.OFF else style, colors.background, colors.primary)
+    val hidden = paused || ArcLineSignals.playerExpanded
+    HomeBackdrop(
+        style = if (still) HomeBackground.OFF else style,
+        background = colors.background,
+        tint = colors.primary,
+        secondary = colors.secondary,
+        tertiary = colors.tertiary,
+        paused = hidden,
+    )
 }
 
 /** The theme's three accent colours, so the row shows the palette in use. */

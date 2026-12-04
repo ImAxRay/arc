@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -23,7 +24,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,27 +72,22 @@ fun SongLikeButton(song: MediaMetadata, modifier: Modifier = Modifier) {
     val database = LocalDatabase.current
     val syncUtils = LocalSyncUtils.current
     val haptics = LocalHapticFeedback.current
-    val loaded by remember(song.id) { database.song(song.id).map { it to true } }.collectAsState(initial = null to false)
+    val loaded by remember(song.id) { database.song(song.id).map { it to true } }.collectAsStateWithLifecycle(initialValue = null to false)
     val librarySong = loaded.first
     val liked = librarySong?.song?.liked == true
     val toggle = {
-        database.transaction {
-            val current = librarySong
-            val updated: SongEntity
-            if (current == null) {
-                insert(song, SongEntity::toggleLike)
-                updated = song.toSongEntity().let(SongEntity::toggleLike)
-            } else {
-                updated = current.song.toggleLike()
-                update(updated)
-            }
+        database.toggleSongLikeAtomic(songId = song.id, fallback = song) { updated ->
             syncUtils.likeSong(updated)
         }
     }
     val currentLiked by rememberUpdatedState(liked)
     val currentId by rememberUpdatedState(song.id)
-    val currentToggle by rememberUpdatedState(toggle)
-    val setLiked = { want: Boolean -> if (want != currentLiked) currentToggle() }
+    val currentSongMeta by rememberUpdatedState(song)
+    val setLiked = { want: Boolean ->
+        database.setSongLikedAtomic(songId = currentId, liked = want, fallback = currentSongMeta) { updated ->
+            syncUtils.likeSong(updated)
+        }
+    }
 
     val token = remember { Any() }
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }

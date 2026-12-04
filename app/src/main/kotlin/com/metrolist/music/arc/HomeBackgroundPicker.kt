@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -29,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.music.R
 
 /** Picks the Home background while showing it live on a small Home stand-in; a choice applies at once. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeBackgroundPicker(
     current: HomeBackground,
@@ -57,7 +59,7 @@ fun HomeBackgroundPicker(
                     .background(colors.background)
                     .border(1.dp, colors.outlineVariant, shape),
             ) {
-                HomeBackdrop(current, colors.background, colors.primary)
+                HomeBackdrop(current, colors.background, colors.primary, colors.secondary, colors.tertiary)
                 // faint stand-ins for Home's tiles, so the strength reads as it will behind real content
                 Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Spacer(Modifier.height(20.dp))
@@ -86,7 +88,11 @@ fun HomeBackgroundPicker(
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 HomeBackground.entries.forEach {
                     FilterChip(selected = it == current, onClick = { onSelect(it) }, label = { Text(label(it)) })
                 }

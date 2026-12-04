@@ -35,6 +35,10 @@ import com.metrolist.music.constants.AudioQualityKey
 import com.metrolist.music.constants.AudioQualityMobileKey
 import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
+import com.metrolist.music.constants.CrossfadeKeepAlbumsGaplessKey
+import com.metrolist.music.constants.ArcUsbBitPerfectKey
+import com.metrolist.music.constants.ArcWidgetSmallProgressKey
+import com.metrolist.music.constants.ArcWidgetStyleKey
 import com.metrolist.music.constants.DarkModeKey
 import com.metrolist.music.constants.HistoryDuration
 import com.metrolist.music.constants.KeepScreenOn
@@ -71,6 +75,8 @@ private val TRACKED_SETTINGS: Map<String, SettingsEntry> =
         AudioQualityDownloadKey.name to SettingsEntry(R.string.arc_quality_download, "settings/sound", R.string.arc_settings_sound),
         CrossfadeEnabledKey.name to SettingsEntry(R.string.crossfade, "settings/sound", R.string.arc_settings_sound),
         CrossfadeDurationKey.name to SettingsEntry(R.string.crossfade, "settings/sound", R.string.arc_settings_sound),
+        CrossfadeKeepAlbumsGaplessKey.name to SettingsEntry(R.string.arc_crossfade_keep_albums_gapless, "settings/sound", R.string.arc_settings_sound, R.string.arc_crossfade_keep_albums_gapless_keywords),
+        ArcUsbBitPerfectKey.name to SettingsEntry(R.string.arc_usb_bit_perfect, "settings/sound", R.string.arc_settings_sound, R.string.arc_usb_bit_perfect_keywords),
         HistoryDuration.name to SettingsEntry(R.string.arc_history_duration, "settings/privacy", R.string.privacy),
         SkipSilenceKey.name to SettingsEntry(R.string.skip_silence, "settings/sound", R.string.arc_settings_sound, R.string.arc_silence_keywords),
         ArcSkipOfftopicKey.name to SettingsEntry(R.string.arc_skip_offtopic, "settings/sound", R.string.arc_settings_sound),
@@ -97,7 +103,9 @@ private val TRACKED_SETTINGS: Map<String, SettingsEntry> =
         ArcTiltCoversKey.name to SettingsEntry(R.string.arc_tilt_covers, "settings/appearance", LOOKS),
         ArcPressGlowKey.name to SettingsEntry(R.string.arc_press_glow, "settings/appearance", LOOKS),
         SpeedDialRowsKey.name to SettingsEntry(R.string.arc_speed_dial_rows, "settings/appearance", LOOKS),
-        ArcAudioDetailsKey.name to SettingsEntry(R.string.arc_audio_details, "settings/appearance", LOOKS),
+        ArcAudioDetailsKey.name to SettingsEntry(R.string.arc_audio_details, "settings/appearance", LOOKS, R.string.arc_audio_details_keywords),
+        ArcWidgetStyleKey.name to SettingsEntry(R.string.arc_widget_style, "settings/appearance", LOOKS),
+        ArcWidgetSmallProgressKey.name to SettingsEntry(R.string.arc_widget_small_progress, "settings/appearance", LOOKS),
         ArcMotionCoversKey.name to SettingsEntry(R.string.arc_motion_covers, "settings/appearance", LOOKS),
         ArcMotionCoversMobileKey.name to SettingsEntry(R.string.arc_motion_covers_mobile, "settings/appearance", LOOKS),
     )
@@ -234,6 +242,8 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.arc_motion_covers, "settings/appearance", LOOKS),
     SettingsEntry(R.string.arc_untitled, "settings/untitled", R.string.arc_settings_sources),
     SettingsEntry(R.string.arc_motion_covers_mobile, "settings/appearance", LOOKS),
+    SettingsEntry(R.string.arc_widget_style, "settings/appearance", LOOKS),
+    SettingsEntry(R.string.arc_widget_small_progress, "settings/appearance", LOOKS),
     SettingsEntry(R.string.arc_reset_hints, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.enable_high_refresh_rate, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.enable_dynamic_icon, "settings/appearance", R.string.appearance),
@@ -254,12 +264,12 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.restore_confirm_title, "settings/backup_restore", R.string.backup_restore),
     SettingsEntry(R.string.arc_lyrics_sources, "settings/lyrics", R.string.lyrics, R.string.arc_lyrics_sources_keywords),
     SettingsEntry(R.string.top_length, "settings/library", R.string.arc_settings_library),
+    SettingsEntry(R.string.arc_new_swipe_stack, "settings/library", R.string.arc_settings_library),
     SettingsEntry(R.string.content_language, "settings/region", R.string.arc_settings_region),
     SettingsEntry(R.string.content_country, "settings/region", R.string.arc_settings_region),
     SettingsEntry(R.string.hide_explicit, "settings/region", R.string.arc_settings_region),
     SettingsEntry(R.string.arc_videos, "settings/region", R.string.arc_settings_region, R.string.arc_videos_keywords),
     SettingsEntry(R.string.arc_add_songs_to, "settings/library", R.string.arc_settings_library, R.string.arc_add_songs_to_keywords),
-    SettingsEntry(R.string.app_language, "settings/region", R.string.arc_settings_region),
     SettingsEntry(R.string.lyrics_romanization, "settings/content/romanization", R.string.lyrics),
     SettingsEntry(R.string.arc_language, "settings/region", R.string.arc_settings_region),
     SettingsEntry(R.string.arc_filters, "settings/region", R.string.arc_settings_region),
@@ -268,6 +278,8 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.proxy, "settings/region", R.string.arc_settings_region, R.string.arc_proxy_keywords),
     SettingsEntry(R.string.lyrics, "settings/lyrics", R.string.lyrics),
     SettingsEntry(R.string.crossfade, "settings/sound", R.string.arc_settings_sound),
+    SettingsEntry(R.string.arc_crossfade_keep_albums_gapless, "settings/sound", R.string.arc_settings_sound, R.string.arc_crossfade_keep_albums_gapless_keywords),
+    SettingsEntry(R.string.arc_usb_bit_perfect, "settings/sound", R.string.arc_settings_sound, R.string.arc_usb_bit_perfect_keywords),
     SettingsEntry(R.string.skip_silence, "settings/sound", R.string.arc_settings_sound, R.string.arc_silence_keywords),
     SettingsEntry(R.string.arc_even_loudness, "settings/sound", R.string.arc_settings_sound, R.string.arc_even_loudness_keywords),
     SettingsEntry(R.string.arc_varispeed, "settings/sound", R.string.arc_settings_sound),
@@ -374,7 +386,7 @@ private val SETTINGS_INDEX = listOf(
     SettingsEntry(R.string.home, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.arc_home_background, "settings/appearance", LOOKS),
     SettingsEntry(R.string.arc_speed_dial_rows, "settings/appearance", R.string.appearance),
-    SettingsEntry(R.string.arc_audio_details, "settings/appearance", R.string.appearance),
+    SettingsEntry(R.string.arc_audio_details, "settings/appearance", R.string.appearance, R.string.arc_audio_details_keywords),
     SettingsEntry(R.string.arc_settings_library_search, "settings/appearance", R.string.appearance),
     SettingsEntry(R.string.equalizer, "settings/sound", R.string.arc_settings_sound),
     SettingsEntry(R.string.arc_quality_wifi, "settings/sound", R.string.arc_settings_sound),

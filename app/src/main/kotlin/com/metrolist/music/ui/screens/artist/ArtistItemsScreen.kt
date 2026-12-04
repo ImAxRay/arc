@@ -6,10 +6,22 @@
 package com.metrolist.music.ui.screens.artist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import com.metrolist.music.arc.SongSelectionBar
+import com.metrolist.music.arc.rememberSongSelection
+import com.metrolist.music.arc.selectableSong
+import com.metrolist.music.ui.menu.YouTubeSelectionSongMenu
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -105,6 +117,7 @@ fun ArtistItemsScreen(
     val songSort by viewModel.songSort.collectAsStateWithLifecycle()
     val sortReversed by viewModel.sortReversed.collectAsStateWithLifecycle()
     var peekedAlbum by remember { mutableStateOf<AlbumItem?>(null) }
+    val selection = rememberSongSelection()
 
     LaunchedEffect(lazyListState) {
         snapshotFlow {
@@ -171,6 +184,18 @@ fun ArtistItemsScreen(
                 items = sortedItems.distinctBy { it.id },
                 key = { "artist_items_list_${it.id}" },
             ) { item ->
+                val openMenu = {
+                    menuState.show {
+                        when (item) {
+                            is SongItem -> YouTubeSongMenu(song = item, onDismiss = menuState::dismiss)
+                            is AlbumItem -> YouTubeAlbumMenu(albumItem = item, onDismiss = menuState::dismiss)
+                            is ArtistItem -> YouTubeArtistMenu(artist = item, onDismiss = menuState::dismiss)
+                            is PlaylistItem -> YouTubePlaylistMenu(playlist = item, coroutineScope = coroutineScope, onDismiss = menuState::dismiss)
+                            is PodcastItem -> YouTubePlaylistMenu(playlist = item.asPlaylistItem(), coroutineScope = coroutineScope, onDismiss = menuState::dismiss)
+                            is EpisodeItem -> YouTubeSongMenu(song = item.asSongItem(), onDismiss = menuState::dismiss)
+                        }
+                    }
+                }
                 YouTubeListItem(
                     item = item,
                     isActive =
@@ -180,64 +205,56 @@ fun ArtistItemsScreen(
                             else -> false
                         },
                     isPlaying = isPlaying,
+                    trailingContent = {
+                        IconButton(onClick = openMenu) {
+                            Icon(
+                                painter = painterResource(R.drawable.more_vert),
+                                contentDescription = null,
+                            )
+                        }
+                    },
                     modifier =
-                        Modifier
-                            .combinedClickable(onLongClick = {
-                                menuState.show {
+                        if (item is SongItem) {
+                            Modifier
+                                .background(if (item.id in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                .selectableSong(item.id, selection) {
+                                    if (item.id == mediaMetadata?.id) {
+                                        playerConnection.togglePlayPause()
+                                    } else {
+                                        playerConnection.playQueue(
+                                            YouTubeQueue(
+                                                item.endpoint ?: WatchEndpoint(videoId = item.id),
+                                                item.toMediaMetadata(),
+                                            ),
+                                        )
+                                    }
+                                }
+                        } else {
+                            Modifier.combinedClickable(
+                                onLongClick = openMenu,
+                                onClick = {
                                     when (item) {
-                                        is SongItem -> YouTubeSongMenu(song = item, onDismiss = menuState::dismiss)
-                                        is AlbumItem -> YouTubeAlbumMenu(albumItem = item, onDismiss = menuState::dismiss)
-                                        is ArtistItem -> YouTubeArtistMenu(artist = item, onDismiss = menuState::dismiss)
-                                        is PlaylistItem -> YouTubePlaylistMenu(playlist = item, coroutineScope = coroutineScope, onDismiss = menuState::dismiss)
-                                        is PodcastItem -> YouTubePlaylistMenu(playlist = item.asPlaylistItem(), coroutineScope = coroutineScope, onDismiss = menuState::dismiss)
-                                        is EpisodeItem -> YouTubeSongMenu(song = item.asSongItem(), onDismiss = menuState::dismiss)
-                                    }
-                                }
-                            }, onClick = {
-                                when (item) {
-                                    is SongItem -> {
-                                        if (item.id == mediaMetadata?.id) {
-                                            playerConnection.togglePlayPause()
-                                        } else {
-                                            playerConnection.playQueue(
-                                                YouTubeQueue(
-                                                    item.endpoint ?: WatchEndpoint(videoId = item.id),
-                                                    item.toMediaMetadata(),
-                                                ),
-                                            )
+                                        is AlbumItem -> navController.navigate("album/${item.id}")
+                                        is ArtistItem -> navController.navigate("artist/${item.id}")
+                                        is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
+                                        is PodcastItem -> navController.navigate("online_podcast/${item.id}")
+                                        is EpisodeItem -> {
+                                            if (item.id == mediaMetadata?.id) {
+                                                playerConnection.togglePlayPause()
+                                            } else {
+                                                playerConnection.playQueue(
+                                                    YouTubeQueue(
+                                                        item.endpoint ?: WatchEndpoint(videoId = item.id),
+                                                        item.toMediaMetadata(),
+                                                    ),
+                                                )
+                                            }
                                         }
+                                        is SongItem -> Unit
                                     }
-
-                                    is AlbumItem -> {
-                                        navController.navigate("album/${item.id}")
-                                    }
-
-                                    is ArtistItem -> {
-                                        navController.navigate("artist/${item.id}")
-                                    }
-
-                                    is PlaylistItem -> {
-                                        navController.navigate("online_playlist/${item.id}")
-                                    }
-
-                                    is PodcastItem -> {
-                                        navController.navigate("online_podcast/${item.id}")
-                                    }
-
-                                    is EpisodeItem -> {
-                                        if (item.id == mediaMetadata?.id) {
-                                            playerConnection.togglePlayPause()
-                                        } else {
-                                            playerConnection.playQueue(
-                                                YouTubeQueue(
-                                                    item.endpoint ?: WatchEndpoint(videoId = item.id),
-                                                    item.toMediaMetadata(),
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }
-                            }),
+                                },
+                            )
+                        },
                 )
             }
 
@@ -410,4 +427,27 @@ fun ArtistItemsScreen(
             }
         },
     )
+
+    Box(Modifier.fillMaxSize()) {
+        val songItems = sortedItems.filterIsInstance<SongItem>().distinctBy { it.id }
+        SongSelectionBar(
+            selection = selection,
+            all = { songItems.map { it.id } },
+            picked = { songItems.filter { it.id in selection.ids }.map { it.toMediaMetadata() } },
+            onMore = {
+                menuState.show {
+                    YouTubeSelectionSongMenu(
+                        songSelection = songItems.filter { it.id in selection.ids },
+                        onDismiss = menuState::dismiss,
+                        clearAction = selection::clear,
+                        compact = true,
+                    )
+                }
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
+        )
+    }
 }

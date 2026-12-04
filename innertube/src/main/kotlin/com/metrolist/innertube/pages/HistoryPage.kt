@@ -48,7 +48,7 @@ data class HistoryPage(
                         ?.runs
                         ?.firstOrNull()
                         ?.text ?: return null,
-                artists = PageHelper.extractArtists(secondaryLineRuns?.firstOrNull()),
+                artists = PageHelper.extractArtistsOrPlain(secondaryLineRuns),
                 album =
                     renderer.flexColumns.getOrNull(3)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.let {
                         Album(

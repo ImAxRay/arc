@@ -36,6 +36,8 @@ internal class ScratchSession(val player: Player) {
         player.playbackParameters = parameters
     }
 
+    val savedVolume: Float get() = volume
+
     fun restoreVolume() {
         player.volume = volume
     }

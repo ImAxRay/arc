@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.scheduler.PlatformScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.metrolist.music.R
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.imaxray.arc.playback.ActiveDownloadProgress
 import javax.inject.Inject
 
 
@@ -32,11 +33,19 @@ class ExoDownloadService : DownloadService(
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == REMOVE_ALL_PENDING_DOWNLOADS) {
+            downloadUtil.batchTracker.clear()
             downloadManager.currentDownloads.forEach { download ->
                 downloadManager.removeDownload(download.request.id)
             }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onDestroy() {
+        if (downloadManager.currentDownloads.isEmpty()) {
+            downloadUtil.batchTracker.clear()
+        }
+        super.onDestroy()
     }
 
     override fun getDownloadManager() = downloadUtil.downloadManager
@@ -47,16 +56,40 @@ class ExoDownloadService : DownloadService(
         downloads: MutableList<Download>,
         notMetRequirements: Int
     ): Notification {
+        val batch =
+            downloadUtil.batchTracker.snapshot(
+                downloads.map { download ->
+                    ActiveDownloadProgress(
+                        id = download.request.id,
+                        percentDownloaded = download.percentDownloaded,
+                        isDownloading = download.state == Download.STATE_DOWNLOADING,
+                    )
+                },
+            )
+
+        val activeDownloads = downloads.filter { it.state == Download.STATE_DOWNLOADING }
+        val activeTitles =
+            (activeDownloads.ifEmpty { downloads })
+                .mapNotNull { Util.fromUtf8Bytes(it.request.data).takeIf(String::isNotBlank) }
+
+        val contentText =
+            when {
+                notMetRequirements != 0 && batch.total > 1 ->
+                    getString(R.string.arc_downloading_waiting_progress, batch.completed, batch.total)
+                activeTitles.isNotEmpty() && activeDownloads.size > 1 ->
+                    getString(R.string.arc_downloading_more_songs, activeTitles.first(), activeDownloads.size - 1)
+                activeTitles.isNotEmpty() ->
+                    activeTitles.first()
+                else ->
+                    resources.getQuantityString(R.plurals.n_song, downloads.size, downloads.size)
+            }
+
         val progressNotification =
             downloadUtil.downloadNotificationHelper.buildProgressNotification(
                 this,
                 R.drawable.download,
                 null,
-                if (downloads.size == 1) {
-                    Util.fromUtf8Bytes(downloads[0].request.data)
-                } else {
-                    resources.getQuantityString(R.plurals.n_song, downloads.size, downloads.size)
-                },
+                contentText,
                 downloads,
                 notMetRequirements
             )
@@ -75,9 +108,30 @@ class ExoDownloadService : DownloadService(
                 )
             ).build()
 
-        return Notification.Builder.recoverBuilder(this, progressNotification)
-            .setActions(cancelAction)
-            .build()
+        val builder =
+            Notification.Builder.recoverBuilder(this, progressNotification)
+                .setOnlyAlertOnce(true)
+                .setActions(cancelAction)
+
+        if (notMetRequirements == 0) {
+            if (batch.total > 1) {
+                val title =
+                    if (batch.failed > 0) {
+                        getString(R.string.arc_downloading_progress_failed, batch.completed, batch.total, batch.failed)
+                    } else {
+                        getString(R.string.arc_downloading_progress, batch.completed, batch.total)
+                    }
+                builder.setContentTitle(title)
+            }
+            builder.setProgress(batch.maxUnits, batch.progressUnits, batch.indeterminate)
+            if (!batch.indeterminate) {
+                builder.setSubText("${batch.percent}%")
+            }
+        } else if (batch.total > 1) {
+            builder.setSubText("${batch.percent}%")
+        }
+
+        return builder.build()
     }
 
     companion object {

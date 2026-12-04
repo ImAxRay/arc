@@ -71,6 +71,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -111,7 +112,6 @@ import com.metrolist.music.playback.queues.YouTubeQueue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import com.metrolist.music.arc.ArtistActions
-import com.metrolist.music.arc.ArtistAlbumGrid
 import com.metrolist.music.arc.ArtistStats
 import com.metrolist.music.ui.component.AlbumGridItem
 import com.metrolist.music.ui.component.ExpandableText
@@ -173,7 +173,6 @@ fun ArtistScreen(
     val ownSongs by viewModel.ownSongs.collectAsStateWithLifecycle()
     val libraryAlbums by viewModel.libraryAlbums.collectAsStateWithLifecycle()
     val isChannelSubscribed by viewModel.isChannelSubscribed.collectAsStateWithLifecycle()
-    val albumGridSections = remember { mutableStateListOf<String>() }
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
 
     val lazyListState = rememberLazyListState()
@@ -212,7 +211,7 @@ fun ArtistScreen(
 
     LaunchedEffect(libraryArtist) {
         // always show local page for local artists. Show local page remote artist when offline
-        showLocal = libraryArtist?.artist?.isLocal == true
+        showLocal = libraryArtist?.artist?.isLocal == true || viewModel.artistId.startsWith("LA")
     }
 
     Box(
@@ -437,7 +436,12 @@ fun ArtistScreen(
                         actions = {
                             ArtistActions(
                                 subscribed = isChannelSubscribed,
-                                onSubscribe = { viewModel.toggleChannelSubscription() },
+                                onSubscribe =
+                                    if (!showLocal && !viewModel.artistId.startsWith("LA")) {
+                                        { viewModel.toggleChannelSubscription() }
+                                    } else {
+                                        null
+                                    },
                                 onRadio =
                                     artistPage?.artist?.radioEndpoint?.takeIf { !showLocal && !isGuest }?.let { endpoint ->
                                         { playerConnection.playQueue(YouTubeQueue(endpoint)) }
@@ -642,7 +646,7 @@ fun ArtistScreen(
                                     title = section.title,
                                     modifier = Modifier.animateItem(),
                                     onClick =
-                                        // With no full list to open, a short album section opens into a grid right here.
+                                        // With no full list to open, a short album section opens Arc's own album page.
                                         if (section.moreEndpoint == null && section.items.firstOrNull() is AlbumItem) {
                                             {
                                                 navController.navigate("arc_artist_albums/${viewModel.artistId}/${Uri.encode(section.title)}")
@@ -692,19 +696,7 @@ fun ArtistScreen(
                                 )
                             }
                         } else {
-                            if (section.title in albumGridSections) item(key = "section_grid_${section.title}") {
-                                ArtistAlbumGrid(
-                                    albums = section.items.filterIsInstance<AlbumItem>(),
-                                    activeAlbumId = mediaMetadata?.album?.id,
-                                    isPlaying = isPlaying,
-                                    scope = coroutineScope,
-                                    onClick = { album -> navController.navigate("album/${album.id}") },
-                                    onLongClick = { album ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        menuState.show { YouTubeAlbumMenu(albumItem = album, onDismiss = menuState::dismiss) }
-                                    },
-                                )
-                            } else item(key = "section_list_${section.title}") {
+                            item(key = "section_list_${section.title}") {
                                 LazyRow(
                                     contentPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues(),
                                 ) {
@@ -725,6 +717,7 @@ fun ArtistScreen(
                                             thumbnailRatio = if (item is SongItem && item.isVideoSong) 16f / 9 else 1f, // Use square thumbnails for all items in horizontal scroll
                                             modifier =
                                                 Modifier
+                                                    .clip(RoundedCornerShape(16.dp))
                                                     .combinedClickable(
                                                         onClick = {
                                                             when (item) {

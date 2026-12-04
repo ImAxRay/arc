@@ -140,4 +140,11 @@ class StreamUrlCacheTest {
         assertEquals(1_024, stream.rangeChunkSizeBytes)
         assertEquals("test-client", stream.requestHeaders["User-Agent"])
     }
+
+    @Test
+    fun `recognizes googlevideo hosts for bounded range chunking`() {
+        assertEquals(true, isGoogleVideoHost("https://rr3---sn-4g5e6nsz.googlevideo.com/videoplayback?id=1"))
+        assertEquals(true, isGoogleVideoHost("https://googlevideo.com/videoplayback"))
+        assertEquals(false, isGoogleVideoHost("https://example.com/stream?ref=googlevideo.com"))
+    }
 }

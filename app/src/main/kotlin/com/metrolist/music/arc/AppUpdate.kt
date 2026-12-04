@@ -13,12 +13,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +68,8 @@ object AppUpdate {
             runCatching {
                 installer.openSession(sessionId).use { session ->
                     val connection = URL(url).openConnection() as HttpURLConnection
+                    connection.connectTimeout = 15_000
+                    connection.readTimeout = 30_000
                     try {
                         if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
                         val total = connection.contentLengthLong
@@ -123,7 +125,7 @@ class AppUpdateReceiver : BroadcastReceiver() {
 /** A progress bar and a line of text while an update downloads or installs, the reason when it failed, nothing when idle. */
 @Composable
 fun AppUpdateProgress(modifier: Modifier = Modifier) {
-    val state by AppUpdate.state.collectAsState()
+    val state by AppUpdate.state.collectAsStateWithLifecycle()
     val text =
         when (val s = state) {
             AppUpdate.State.Idle -> return

@@ -30,7 +30,6 @@ import com.metrolist.innertube.models.YTItem
 import com.metrolist.music.R
 import com.metrolist.music.arc.MarqueeText
 import com.metrolist.music.constants.DialCornerRadius
-import com.metrolist.music.ui.utils.resize
 
 @Composable
 fun SpeedDialGridItem(
@@ -40,6 +39,7 @@ fun SpeedDialGridItem(
     isActive: Boolean = false,
     isPlaying: Boolean = false,
     thumbnailSize: Int = 200,
+    showName: Boolean = true,
 ) {
     if (item is ArtistItem) {
         ArtistDialTile(item, isPinned, isActive, isPlaying, modifier, thumbnailSize)
@@ -54,20 +54,23 @@ fun SpeedDialGridItem(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         ItemThumbnail(
-            thumbnailUrl = item.thumbnail?.resize(thumbnailSize, thumbnailSize),
+            thumbnailUrl = item.thumbnail,
             isActive = isActive,
             isPlaying = isPlaying,
             shape = RoundedCornerShape(DialCornerRadius),
+            thumbnailSize = thumbnailSize,
             modifier = Modifier.fillMaxSize()
         )
-        NameFade()
-        MarqueeText(
-            text = item.title,
-            style = DialNameStyle,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-        )
+        if (showName) {
+            NameFade()
+            MarqueeText(
+                text = item.title,
+                style = DialNameStyle,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+        }
         if (isPinned) PinMark(Modifier.align(Alignment.TopEnd))
     }
 }
@@ -116,10 +119,11 @@ private fun ArtistDialTile(
             .aspectRatio(1f)
     ) {
         ItemThumbnail(
-            thumbnailUrl = item.thumbnail?.resize(thumbnailSize, thumbnailSize),
+            thumbnailUrl = item.thumbnail,
             isActive = isActive,
             isPlaying = isPlaying,
             shape = CircleShape,
+            thumbnailSize = thumbnailSize,
             modifier = Modifier.fillMaxSize(),
         )
         Row(

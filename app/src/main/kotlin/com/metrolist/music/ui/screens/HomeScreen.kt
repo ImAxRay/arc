@@ -238,6 +238,7 @@ fun HomeScreen(
         state = pullRefreshState,
         isRefreshing = isRefreshing,
         onRefresh = viewModel::refresh,
+        enabled = !editing && !dialEditing,
         indicator = {
             // grows and fades in place under the top bar instead of sliding out from under it
             Box(
@@ -362,6 +363,7 @@ fun HomeScreen(
                     item(key = "day", contentType = "day") {
                         Column(Modifier.homeLanding(0).pointerInput(Unit) { detectTapGestures(onLongPress = { homeEdit.enter() }) }) { HomeDayHeader(lazylistState) }
                     }
+                    if (!editing) item(key = "new_songs", contentType = "new_songs") { com.metrolist.music.arc.NewSongsNotice() }
                     wrapped?.let { module -> item(key = module.key, contentType = module.key) { module.content(env) } }
                     shown.forEachIndexed { index, (module, available) ->
                         item(key = module.key, contentType = if (module.key.startsWith(YT_ROW)) YT_ROW else module.key) {

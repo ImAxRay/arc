@@ -25,8 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.metrolist.music.LocalDatabase
@@ -49,8 +50,8 @@ import com.metrolist.music.R
 @Composable
 fun IgnoredLink(navController: NavController) {
     val context = LocalContext.current
-    val artists by ReleaseFilter.artists(context).collectAsState()
-    val releases by ReleaseFilter.releases(context).collectAsState()
+    val artists by ReleaseFilter.artists(context).collectAsStateWithLifecycle()
+    val releases by ReleaseFilter.releases(context).collectAsStateWithLifecycle()
     val count = artists.orEmpty().size + releases.orEmpty().size
     if (count == 0) return
     Row(
@@ -73,8 +74,8 @@ fun IgnoredLink(navController: NavController) {
 fun IgnoredScreen(navController: NavController) {
     val context = LocalContext.current
     val database = LocalDatabase.current
-    val artists by ReleaseFilter.artists(context).collectAsState()
-    val releases by ReleaseFilter.releases(context).collectAsState()
+    val artists by ReleaseFilter.artists(context).collectAsStateWithLifecycle()
+    val releases by ReleaseFilter.releases(context).collectAsStateWithLifecycle()
     val state = rememberLazyListState()
     val insets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     Box(Modifier.fillMaxSize()) {
@@ -98,7 +99,7 @@ fun IgnoredScreen(navController: NavController) {
             if (artists.orEmpty().isNotEmpty()) {
                 item(key = "artists") { ListSectionHeader(stringResource(R.string.artists)) }
                 items(artists.orEmpty(), key = { "artist_${it.id}" }) { entry ->
-                    val artist by database.artist(entry.id).collectAsState(initial = null)
+                    val artist by remember(database, entry.id) { database.artist(entry.id) }.collectAsStateWithLifecycle(initialValue = null)
                     IgnoredRow(
                         entry = entry,
                         thumbnail = entry.thumbnail ?: artist?.artist?.thumbnailUrl,

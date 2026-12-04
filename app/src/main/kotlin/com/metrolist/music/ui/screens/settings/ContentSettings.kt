@@ -13,10 +13,6 @@ import com.metrolist.music.constants.ShowTopPlaylistKey
 import com.metrolist.music.constants.ShowUploadedPlaylistKey
 import com.metrolist.music.arc.arcScroll
 import com.metrolist.music.arc.switchItem
-import android.content.Intent
-import android.app.LocaleManager
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,9 +33,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.metrolist.music.arc.TopAppBar
@@ -61,14 +53,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.navigation.NavController
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.R
 import com.metrolist.music.constants.AddToPlaylistPosition
 import com.metrolist.music.constants.AddToPlaylistPositionKey
-import com.metrolist.music.constants.AppLanguageKey
 import com.metrolist.music.constants.ContentCountryKey
 import com.metrolist.music.constants.ContentLanguageKey
 import com.metrolist.music.constants.CountryCodeToName
@@ -112,7 +102,6 @@ fun ContentSettings(
     val context = LocalContext.current
     val database = LocalDatabase.current
     // Used only before Android 13
-    val (appLanguage, onAppLanguageChange) = rememberPreference(key = AppLanguageKey, defaultValue = SYSTEM_DEFAULT)
     val (showLikedPlaylist, onShowLikedPlaylistChange) =
         rememberPreference(
             ShowLikedPlaylistKey,
@@ -396,26 +385,6 @@ fun ContentSettings(
         )
     }
 
-    var showAppLanguageDialog by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    if (showAppLanguageDialog) {
-        EnumDialog(
-            onDismiss = { showAppLanguageDialog = false },
-            onSelect = {
-                onAppLanguageChange(it)
-                showAppLanguageDialog = false
-            },
-            title = stringResource(R.string.app_language),
-            current = appLanguage,
-            values = (listOf(SYSTEM_DEFAULT) + LanguageCodeToName.keys.toList()),
-            valueText = {
-                LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) }
-            }
-        )
-    }
-
     val autoPlaylists = listOf(
         Triple(R.string.liked, showLikedPlaylist, onShowLikedPlaylistChange),
         Triple(R.string.offline, showDownloadedPlaylist, onShowDownloadedPlaylistChange),
@@ -425,6 +394,7 @@ fun ContentSettings(
         Triple(R.string.arc_weekly_monthly_top, showMostStatsPlaylists, onShowMostStatsPlaylistsChange),
     )
     var showAutoPlaylistsDialog by rememberSaveable { mutableStateOf(false) }
+    var swipeStack by rememberPreference(com.metrolist.music.arc.ArcNewSwipeStackKey, true)
     if (showAutoPlaylistsDialog) {
         AlertDialog(
             onDismissRequest = { showAutoPlaylistsDialog = false },
@@ -533,53 +503,8 @@ fun ContentSettings(
     var showSourcesDialog by rememberSaveable { mutableStateOf(false) }
 
     if (showSourcesDialog) {
-        val lyricsIcon = painterResource(R.drawable.lyrics)
-        val draggableItems = remember { mutableStateListOf<DraggableLyricsProviderItem>() }
-
-        LaunchedEffect(providerOrder) {
-            draggableItems.clear()
-            draggableItems.addAll(
-                providerOrder.filter { it in providerSwitches }.map { DraggableLyricsProviderItem(id = it, name = providerDisplayNames[it] ?: it, icon = lyricsIcon) }
-            )
-        }
-
-        AlertDialog(
-            onDismissRequest = { showSourcesDialog = false },
-            title = { Text(stringResource(R.string.arc_lyrics_sources)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(440.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.lyrics_provider_priority_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    DraggableLyricsProviderList(
-                        items = draggableItems,
-                        onItemsReordered = { items ->
-                            // YouTube sources stay last: they are the unsynced fallback
-                            onLyricsProviderOrderChange(
-                                LyricsProviderRegistry.serializeProviderOrder(items.map { it.id } + providerOrder.filter { it !in providerSwitches })
-                            )
-                        },
-                        trailing = { item ->
-                            providerSwitches[item.id]?.let { (on, set) -> Switch(checked = on, onCheckedChange = set) }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showSourcesDialog = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+        com.metrolist.music.ui.component.LyricsSourcesDialog(
+            onDismiss = { showSourcesDialog = false },
         )
     }
 
@@ -594,31 +519,6 @@ fun ContentSettings(
                 title = stringResource(R.string.arc_language),
                 icon = R.drawable.language,
                 items = listOf(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.language),
-                        title = { Text(stringResource(R.string.app_language)) },
-                        description = {
-                            Text(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    context.getSystemService(LocaleManager::class.java).applicationLocales
-                                        .takeUnless { it.isEmpty }?.get(0)?.let { it.getDisplayName(it) }
-                                        ?: stringResource(R.string.system_default)
-                                } else {
-                                    LanguageCodeToName.getOrElse(appLanguage) { stringResource(R.string.system_default) }
-                                }
-                            )
-                        },
-                        opensPage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APP_LOCALE_SETTINGS, "package:${context.packageName}".toUri())
-                                )
-                            } else {
-                                showAppLanguageDialog = true
-                            }
-                        }
-                    ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.translate),
                         title = { Text(stringResource(R.string.content_language)) },
@@ -712,6 +612,13 @@ fun ContentSettings(
                         title = { Text(stringResource(R.string.top_length)) },
                         description = { Text(lengthTop) },
                         onClick = { showTopLengthDialog = true }
+                    ),
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.swipe),
+                        title = { Text(stringResource(R.string.arc_new_swipe_stack)) },
+                        description = { Text(stringResource(R.string.arc_new_swipe_stack_desc)) },
+                        trailingContent = { Switch(checked = swipeStack, onCheckedChange = { swipeStack = it }) },
+                        onClick = { swipeStack = !swipeStack },
                     ),
                 )
             )

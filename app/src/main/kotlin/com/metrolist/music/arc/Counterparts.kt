@@ -36,7 +36,9 @@ private fun mapThrough(segments: List<Segment>, ms: Long): Long {
 
 object Counterparts {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
-    private val found = HashMap<String, Counterpart?>()
+    private val found = object : LinkedHashMap<String, Counterpart?>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Counterpart?>?) = size > 128
+    }
 
     /**
      * The music video of an album track. YouTube Music lists it as the track's counterpart, with a segment map,

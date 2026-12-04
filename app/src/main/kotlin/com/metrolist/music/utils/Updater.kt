@@ -40,7 +40,6 @@ object Updater {
     
     private const val CHECK_INTERVAL_MILLIS = 2 * 60 * 60 * 1000L // 2 hours
     private const val GITHUB_API_BASE = "https://api.github.com/repos/ImAxRay/arc"
-    private const val KMP_APK_NAME = "Arc.apk"
 
     /**
      * Compares two version strings.
@@ -189,25 +188,6 @@ object Updater {
                 releases
             }
         }
-
-    internal fun parseKmpRelease(response: String): ReleaseInfo? {
-        val release = JSONObject(response)
-        val assets = parseAssets(release.getJSONArray("assets")).filter { it.name == KMP_APK_NAME }
-        val tagName = release.getString("tag_name")
-
-        return ReleaseInfo(
-            tagName = tagName,
-            versionName = tagName.removePrefix("v"),
-            description = release.optString("body").takeUnless { release.isNull("body") }.orEmpty(),
-            releaseDate = release.getString("published_at"),
-            assets = assets,
-        ).takeIf { assets.isNotEmpty() }
-    }
-
-    /**
-     * Arc has no KMP channel, and Metrolist's would offer to replace Arc with a different app.
-     */
-    suspend fun getLatestKmpRelease(): Result<ReleaseInfo?> = Result.success(null)
 
     /**
      * Get the download URL for the correct app variant

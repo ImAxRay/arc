@@ -21,12 +21,6 @@
 # Keep PO-token utility classes
 -keep class com.metrolist.music.utils.potoken.** { *; }
 
-# Keep coroutine continuation for WebView callbacks
--keepclassmembers class * {
-    void resume(...);
-    void resumeWithException(...);
-}
-
 ## Kotlin Coroutines — Reproducible Build Rules
 # Keep volatile fields in coroutine classes to prevent AtomicFieldUpdater optimisation issues
 # and ensure R8 does not reorder or merge these across builds.
@@ -107,7 +101,7 @@
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
-## Logging (does not affect Timber)
+## Logging
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
@@ -116,6 +110,27 @@
     #public static int i(...);
     #public static int w(...);
     #public static int e(...);
+}
+
+## Release plants no Timber tree, so every call is a no-op: strip them and the messages they build
+-assumenosideeffects class timber.log.Timber$Forest {
+    public *** v(...);
+    public *** d(...);
+    public *** i(...);
+    public *** w(...);
+    public *** e(...);
+    public *** wtf(...);
+    public *** log(...);
+    public timber.log.Timber$Tree tag(java.lang.String);
+}
+-assumenosideeffects class timber.log.Timber$Tree {
+    public *** v(...);
+    public *** d(...);
+    public *** i(...);
+    public *** w(...);
+    public *** e(...);
+    public *** wtf(...);
+    public *** log(...);
 }
 
 # Generated automatically by the Android Gradle plugin.
@@ -142,15 +157,14 @@
     private void readObject(java.io.ObjectInputStream);
 }
 
-## UCrop Rules
+## UCrop Rules (AAPT2 keeps manifest/layout classes; keep custom views for dynamic inflation)
 -dontwarn com.yalantis.ucrop**
--keep class com.yalantis.ucrop** { *; }
--keep interface com.yalantis.ucrop** { *; }
+-keep class com.yalantis.ucrop.UCropActivity { *; }
+-keep class com.yalantis.ucrop.view.** { *; }
 
-## Google Cast Rules
+## Google Cast Rules (GMS flavor; androidx.mediarouter ships its own consumer rules)
 -keep class com.metrolist.music.cast.** { *; }
 -keep class com.google.android.gms.cast.** { *; }
--keep class androidx.mediarouter.** { *; }
 
 ## JSoup re2j optional dependency
 -dontwarn com.google.re2j.**
@@ -161,25 +175,15 @@
     native <methods>;
 }
 
-## Kotlin Reflection Fix
--keep class kotlin.Metadata { *; }
--keep class kotlin.reflect.** { *; }
+## Kotlin Reflection (unused at runtime)
 -dontwarn kotlin.reflect.**
 
-## Ktor Serialization
--keep class io.ktor.** { *; }
--keepclassmembers class io.ktor.** { *; }
+## Ktor (ships its own META-INF/proguard/ktor.pro consumer rules)
 -dontwarn io.ktor.**
 
 ## Listen Together Protobuf
 -keep class com.metrolist.music.listentogether.proto.** { *; }
 -keepclassmembers class com.metrolist.music.listentogether.proto.** { *; }
-
-## Shazam Models
--keep class com.metrolist.shazamkit.models.** { *; }
--keepclassmembers class com.metrolist.shazamkit.models.** {
-    *;
-}
 
 ## Discord RPC JNI
 -keep class com.metrolist.music.discord.DiscordRpcManager { *; }
@@ -187,8 +191,7 @@
     native <methods>;
 }
 
-## Kotlinx Serialization
--keepattributes *Annotation*
+## Shazam Kotlinx Serialization
 -keepclassmembers class com.metrolist.shazamkit.models.** {
     *** Companion;
 }

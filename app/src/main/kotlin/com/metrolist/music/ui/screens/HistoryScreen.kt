@@ -30,8 +30,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import com.metrolist.music.arc.SongSelectionBar
 import com.metrolist.music.arc.arcTopBarBackdrop
 import com.metrolist.music.arc.arcTopBarColors
+import com.metrolist.music.arc.rememberSongSelection
+import com.metrolist.music.arc.selectableSong
+import androidx.compose.ui.Alignment
+import com.metrolist.music.ui.menu.SelectionSongMenu
+import com.metrolist.music.ui.menu.YouTubeSelectionSongMenu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,20 +106,6 @@ fun HistoryScreen(
     val isPlaying by playerConnection.isEffectivelyPlaying.collectAsStateWithLifecycle()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
 
-    var inSelectMode by rememberSaveable { mutableStateOf(false) }
-    val selection =
-        rememberSaveable(
-            saver =
-                listSaver<MutableList<Long>, Long>(
-                    save = { it.toList() },
-                    restore = { it.toMutableStateList() },
-                ),
-        ) { mutableStateListOf() }
-    val onExitSelectionMode = {
-        inSelectMode = false
-        selection.clear()
-    }
-
     var isSearching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue())
@@ -129,9 +121,9 @@ fun HistoryScreen(
             isSearching = false
             query = TextFieldValue()
         }
-    } else if (inSelectMode) {
-        BackHandler(onBack = onExitSelectionMode)
     }
+
+    val selection = rememberSongSelection()
 
     val historySource by viewModel.historySource.collectAsStateWithLifecycle()
 
@@ -199,11 +191,25 @@ fun HistoryScreen(
         remember(filteredEvents) {
             filteredEvents.values.flatten()
         }
+    val allRemoteSongs =
+        remember(filteredRemoteContent) {
+            filteredRemoteContent.orEmpty().flatMap { it.songs }.distinctBy { it.id }
+        }
 
-    LaunchedEffect(allEvents) {
-        selection.fastForEachReversed { eventId ->
-            if (allEvents.find { it.event.id == eventId } == null) {
-                selection.remove(eventId)
+    LaunchedEffect(historySource) {
+        selection.clear()
+    }
+
+    LaunchedEffect(allEvents, allRemoteSongs, historySource) {
+        if (historySource == HistorySource.REMOTE) {
+            val valid = allRemoteSongs.mapTo(HashSet()) { it.id }
+            selection.ids.fastForEachReversed { id ->
+                if (id !in valid) selection.ids.remove(id)
+            }
+        } else {
+            val valid = allEvents.mapTo(HashSet()) { it.event.id.toString() }
+            selection.ids.fastForEachReversed { id ->
+                if (id !in valid) selection.ids.remove(id)
             }
         }
     }
@@ -288,28 +294,16 @@ fun HistoryScreen(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (song.id == mediaMetadata?.id) {
-                                                playerConnection.togglePlayPause()
-                                            } else {
-                                                playerConnection.playQueue(
-                                                    YouTubeQueue.radio(song.toMediaMetadata()),
-                                                )
-                                            }
-                                        },
-                                        onLongClick = {
-                                            menuState.show {
-                                                YouTubeSongMenu(
-                                                    song = song,
-                                                    onDismiss = menuState::dismiss,
-                                                    onHistoryRemoved = {
-                                                        viewModel.fetchRemoteHistory()
-                                                    },
-                                                )
-                                            }
-                                        },
-                                    ).animateItem(),
+                                    .background(if (song.id in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                    .selectableSong(song.id, selection) {
+                                        if (song.id == mediaMetadata?.id) {
+                                            playerConnection.togglePlayPause()
+                                        } else {
+                                            playerConnection.playQueue(
+                                                YouTubeQueue.radio(song.toMediaMetadata()),
+                                            )
+                                        }
+                                    }.animateItem(),
                         )
                     }
                 }
@@ -329,13 +323,7 @@ fun HistoryScreen(
                         items = dateEvents,
                         key = { index, event -> "${dateAgo}_${event.event.id}_$index" },
                     ) { index, event ->
-                        val onCheckedChange: (Boolean) -> Unit = {
-                            if (it) {
-                                selection.add(event.event.id)
-                            } else {
-                                selection.remove(event.event.id)
-                            }
-                        }
+                        val eventKey = event.event.id.toString()
                         val dateTitle = dateAgoToString(dateAgo)
 
                         SongListItem(
@@ -344,56 +332,40 @@ fun HistoryScreen(
                             isPlaying = isPlaying,
                             showInLibraryIcon = true,
                             trailingContent = {
-                                if (inSelectMode) {
-                                    Checkbox(
-                                        checked = event.event.id in selection,
-                                        onCheckedChange = onCheckedChange,
+                                IconButton(
+                                    onClick = {
+                                        menuState.show {
+                                            SongMenu(
+                                                originalSong = event.song,
+                                                event = event.event,
+                                                onDismiss = menuState::dismiss,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.more_vert),
+                                        contentDescription = null,
                                     )
-                                } else {
-                                    IconButton(
-                                        onClick = {
-                                            menuState.show {
-                                                SongMenu(
-                                                    originalSong = event.song,
-                                                    event = event.event,
-                                                    onDismiss = menuState::dismiss,
-                                                )
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.more_vert),
-                                            contentDescription = null,
-                                        )
-                                    }
                                 }
                             },
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (inSelectMode) {
-                                                onCheckedChange(event.event.id !in selection)
-                                            } else if (event.song.id == mediaMetadata?.id) {
-                                                playerConnection.togglePlayPause()
-                                            } else {
-                                                playerConnection.playQueue(
-                                                    ListQueue(
-                                                        title = dateTitle,
-                                                        items = dateEvents.map { it.song.toMediaItem() },
-                                                        startIndex = index,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        onLongClick = {
-                                            if (!inSelectMode) {
-                                                inSelectMode = true
-                                                onCheckedChange(true)
-                                            }
-                                        },
-                                    ).animateItem(),
+                                    .background(if (eventKey in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                    .selectableSong(eventKey, selection, warmId = event.song.id) {
+                                        if (event.song.id == mediaMetadata?.id) {
+                                            playerConnection.togglePlayPause()
+                                        } else {
+                                            playerConnection.playQueue(
+                                                ListQueue(
+                                                    title = dateTitle,
+                                                    items = dateEvents.map { it.song.toMediaItem() },
+                                                    startIndex = index,
+                                                ),
+                                            )
+                                        }
+                                    }.animateItem(),
                         )
                     }
                 }
@@ -404,11 +376,12 @@ fun HistoryScreen(
 
         HideOnScrollFAB(
             visible =
-                if (historySource == HistorySource.REMOTE) {
-                    filteredRemoteContent?.any { it.songs.isNotEmpty() } == true
-                } else {
-                    allEvents.isNotEmpty()
-                },
+                !selection.active &&
+                    if (historySource == HistorySource.REMOTE) {
+                        filteredRemoteContent?.any { it.songs.isNotEmpty() } == true
+                    } else {
+                        allEvents.isNotEmpty()
+                    },
             lazyListState = lazyListState,
             icon = R.drawable.shuffle,
             onClick = {
@@ -432,13 +405,54 @@ fun HistoryScreen(
                 }
             },
         )
+
+        SongSelectionBar(
+            selection = selection,
+            all = {
+                if (historySource == HistorySource.REMOTE) {
+                    allRemoteSongs.map { it.id }
+                } else {
+                    allEvents.map { it.event.id.toString() }
+                }
+            },
+            picked = {
+                if (historySource == HistorySource.REMOTE) {
+                    allRemoteSongs.filter { it.id in selection.ids }.map { it.toMediaMetadata() }
+                } else {
+                    allEvents.filter { it.event.id.toString() in selection.ids }.map { it.song.toMediaMetadata() }
+                }
+            },
+            onMore = {
+                if (historySource == HistorySource.REMOTE) {
+                    menuState.show {
+                        YouTubeSelectionSongMenu(
+                            songSelection = allRemoteSongs.filter { it.id in selection.ids },
+                            onDismiss = menuState::dismiss,
+                            clearAction = selection::clear,
+                            compact = true,
+                        )
+                    }
+                } else {
+                    menuState.show {
+                        SelectionSongMenu(
+                            songSelection = allEvents.filter { it.event.id.toString() in selection.ids }.map { it.song },
+                            onDismiss = menuState::dismiss,
+                            clearAction = selection::clear,
+                            compact = true,
+                        )
+                    }
+                }
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
+        )
     }
 
     TopAppBar(
         title = {
-            if (inSelectMode) {
-                Text(pluralStringResource(R.plurals.n_selected, selection.size, selection.size))
-            } else if (isSearching) {
+            if (isSearching) {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
@@ -469,75 +483,29 @@ fun HistoryScreen(
             }
         },
         navigationIcon = {
-            if (inSelectMode) {
-                IconButton(onClick = onExitSelectionMode) {
-                    Icon(
-                        painter = painterResource(R.drawable.close),
-                        contentDescription = null,
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = {
-                        if (isSearching) {
-                            isSearching = false
-                            query = TextFieldValue()
-                        } else {
-                            navController.navigateUp()
-                        }
-                    },
-                    onLongClick = {
-                        if (!isSearching) {
-                            navController.backToMain()
-                        }
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.arrow_back),
-                        contentDescription = null,
-                    )
-                }
+            IconButton(
+                onClick = {
+                    if (isSearching) {
+                        isSearching = false
+                        query = TextFieldValue()
+                    } else {
+                        navController.navigateUp()
+                    }
+                },
+                onLongClick = {
+                    if (!isSearching) {
+                        navController.backToMain()
+                    }
+                },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.arrow_back),
+                    contentDescription = null,
+                )
             }
         },
         actions = {
-            if (inSelectMode) {
-                Checkbox(
-                    checked = selection.size == allEvents.size && selection.isNotEmpty(),
-                    onCheckedChange = {
-                        if (selection.size == allEvents.size) {
-                            selection.clear()
-                        } else {
-                            selection.clear()
-                            selection.addAll(allEvents.map { it.event.id })
-                        }
-                    },
-                )
-                IconButton(
-                    enabled = selection.isNotEmpty(),
-                    onClick = {
-                        menuState.show {
-                            SelectionMediaMetadataMenu(
-                                songSelection =
-                                    selection.mapNotNull { eventId ->
-                                        allEvents
-                                            .find { it.event.id == eventId }
-                                            ?.song
-                                            ?.toMediaItem()
-                                            ?.metadata
-                                    },
-                                onDismiss = menuState::dismiss,
-                                clearAction = onExitSelectionMode,
-                                currentItems = emptyList(),
-                            )
-                        }
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
-                    )
-                }
-            } else if (!isSearching) {
+            if (!isSearching) {
                 IconButton(
                     onClick = { isSearching = true },
                 ) {

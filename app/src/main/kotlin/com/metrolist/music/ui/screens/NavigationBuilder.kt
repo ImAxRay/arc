@@ -124,16 +124,8 @@ fun NavGraphBuilder.navigationBuilder(
         AccountScreen(navController)
     }
 
-    composable("new_release") {
-        NewReleaseScreen(navController)
-    }
-
     composable("release_radar") {
         com.metrolist.music.arc.ReleaseRadarScreen(navController)
-    }
-
-    composable("charts_screen") {
-        ChartsScreen(navController)
     }
 
     composable(
@@ -365,12 +357,6 @@ fun NavGraphBuilder.navigationBuilder(
         }
     }
 
-    composable("settings/content") {
-        com.metrolist.music.arc.WithScrollSections {
-            ContentSettings(navController)
-        }
-    }
-
     composable("settings/content/romanization") {
         com.metrolist.music.arc.WithScrollSections {
             RomanizationSettings(navController)
@@ -381,6 +367,18 @@ fun NavGraphBuilder.navigationBuilder(
         com.metrolist.music.arc.WithScrollSections {
             AiSettings(navController)
         }
+    }
+
+    composable("arc/new_songs?start={start}") { entry ->
+        com.metrolist.music.arc.NewSongsScreen(entry.arguments?.getString("start"))
+    }
+
+    composable("arc/addon_list?base={base}&missed={missed}") { entry ->
+        com.metrolist.music.arc.AddonListScreen(
+            navController,
+            base = entry.arguments?.getString("base").orEmpty(),
+            startMissed = entry.arguments?.getString("missed") == "true",
+        )
     }
 
     composable("arc/triage") {

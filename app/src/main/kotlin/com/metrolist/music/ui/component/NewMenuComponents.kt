@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,7 @@ private fun NewActionButton(
     Card(
         modifier =
             modifier
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(enabled = enabled) { performAction = true },
         colors =
             CardDefaults.cardColors(
@@ -102,7 +104,7 @@ private fun NewActionButton(
                 style = MaterialTheme.typography.labelMedium,
                 color = animatedContent,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.arcMarquee(iterations = MARQUEE_LOOPS),
             )

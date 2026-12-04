@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 fun SetArtistDialog(
     songIds: List<String>,
     initial: String = "",
+    albumId: String? = null,
     prepare: DatabaseDao.() -> Unit = {},
     onDismiss: () -> Unit,
     onDone: () -> Unit = {},
@@ -75,10 +76,16 @@ fun SetArtistDialog(
                 withContext(Dispatchers.IO) {
                     database.withTransaction {
                         prepare()
+                        val existingByLower =
+                            (ownSongArtists() + libraryArtistEntities())
+                                .associateBy { it.name.lowercase() }
                         val artists = names.map { name ->
-                            artistByName(name) ?: ArtistEntity(id = ArtistEntity.generateArtistId(), name = name, isLocal = true)
+                            artistByName(name)
+                                ?: existingByLower[name.lowercase()]
+                                ?: ArtistEntity(id = ArtistEntity.generateArtistId(), name = name, isLocal = true)
                         }
                         songIds.forEach { replaceSongArtists(it, artists) }
+                        if (albumId != null) replaceAlbumArtists(albumId, artists)
                     }
                 }
                 songIds.forEach { id -> database.song(id).first()?.let { playerConnection?.refreshSongMetadata(it) } }

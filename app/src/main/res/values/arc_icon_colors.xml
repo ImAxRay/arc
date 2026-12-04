@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="arc_icon_ground">#EFE6D6</color>
-    <color name="arc_icon_ink">#1B1416</color>
-    <color name="arc_icon_dynamic_ground">#EFE6D6</color>
-    <color name="arc_icon_dynamic_ink">#1B1416</color>
+    <color name="arc_icon_ground">#FF5A26</color>
+    <color name="arc_icon_ink">#F3F2EE</color>
+    <color name="arc_icon_dot">#121316</color>
+    <color name="arc_icon_dynamic_ground">#FF5A26</color>
+    <color name="arc_icon_dynamic_ink">#F3F2EE</color>
+    <color name="arc_icon_dynamic_dot">#121316</color>
 </resources>

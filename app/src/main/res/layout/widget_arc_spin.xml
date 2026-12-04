@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Four 90-degree children flipping every 450 ms keep the 200 deg/s turn continuous. Each child sits
+     90 degrees past its slot, so child 0 turns from the paused angle at once (layoutAnimation). -->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/arc_spin"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:autoStart="true"
+    android:background="@drawable/arc_widget_label"
+    android:flipInterval="450"
+    android:inAnimation="@anim/arc_widget_turn"
+    android:layoutAnimation="@anim/arc_widget_turn_first">
+
+    <ImageView
+        android:id="@+id/arc_spin_0"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:rotation="90"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/arc_spin_1"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:rotation="180"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/arc_spin_2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:rotation="270"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/arc_spin_3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:rotation="0"
+        android:scaleType="centerCrop" />
+</ViewFlipper>

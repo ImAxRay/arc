@@ -40,14 +40,13 @@ fun SimilarToModule(env: HomeEnv) {
                                 AsyncImage(model = thumbnailUrl, contentDescription = null, modifier = Modifier.size(ListThumbnailSize).clip(shape))
                             }
                         },
-                    onClick = {
+                    onClick =
                         when (val seed = recommendation.title) {
-                            is Song -> seed.album?.let { env.navController.navigate("album/${it.id}") }
-                            is Album -> env.navController.navigate("album/${seed.id}")
-                            is Artist -> env.navController.navigate("artist/${seed.id}")
-                            is Playlist -> {}
-                        }
-                    },
+                            is Song -> seed.album?.let { album -> { env.navController.navigate("album/${album.id}") } }
+                            is Album -> { { env.navController.navigate("album/${seed.id}") } }
+                            is Artist -> { { env.navController.navigate("artist/${seed.id}") } }
+                            is Playlist -> null
+                        },
                 )
                 HomeYtRow(env, recommendation.items, "home_similar_$index")
             }

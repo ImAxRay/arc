@@ -5,6 +5,7 @@
 
 package com.metrolist.music.lyrics
 
+import io.github.imaxray.arc.lyrics.LyricsEntry
 import android.content.Context
 import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.LyricsEntity

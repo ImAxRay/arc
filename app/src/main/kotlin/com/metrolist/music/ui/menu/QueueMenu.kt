@@ -96,7 +96,7 @@ fun QueueMenu(
     val syncUtils = LocalSyncUtils.current
 
     val downloadUtil = LocalDownloadUtil.current
-    val librarySong by database.song(mediaMetadata.id).collectAsStateWithLifecycle(initialValue = null)
+    val librarySong by remember(database, mediaMetadata.id) { database.song(mediaMetadata.id) }.collectAsStateWithLifecycle(initialValue = null)
     val download by downloadUtil.getDownload(mediaMetadata.id)
         .collectAsStateWithLifecycle(initialValue = null)
 
@@ -108,7 +108,30 @@ fun QueueMenu(
     )
 
     val artists = remember(mediaMetadata.artists) {
-        mediaMetadata.artists.filter { it.id != null }
+        mediaMetadata.artists.filter { it.name.isNotBlank() }
+    }
+
+    fun openArtist(artist: MediaMetadata.Artist) {
+        val directId = artist.id
+        if (directId != null) {
+            navController.navigate("artist/$directId")
+            playerBottomSheetState.collapseSoft()
+            onDismiss()
+        } else {
+            coroutineScope.launch {
+                val localId = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    database.artistByName(artist.name)?.id ?: run {
+                        database.withTransaction { insert(mediaMetadata) }
+                        database.artistByName(artist.name)?.id
+                    }
+                }
+                if (localId != null) {
+                    navController.navigate("artist/$localId")
+                    playerBottomSheetState.collapseSoft()
+                    onDismiss()
+                }
+            }
+        }
     }
 
     var showChoosePlaylistDialog by rememberSaveable {
@@ -143,10 +166,8 @@ fun QueueMenu(
                     modifier = Modifier
                         .height(ListItemHeight)
                         .clickable {
-                            navController.navigate("artist/${artist.id}")
                             showSelectArtistDialog = false
-                            playerBottomSheetState.collapseSoft()
-                            onDismiss()
+                            openArtist(artist)
                         }
                         .padding(horizontal = 12.dp),
                 ) {
@@ -227,13 +248,13 @@ fun QueueMenu(
                                     }
                                 }
                             } else {
-                                // Regular song: toggle like
-                                val s = songEntity.toggleLike()
-                                database.query {
-                                    update(s)
+                                // Regular song: toggle like atomically from latest DB row
+                                database.toggleSongLikeAtomic(songId = mediaMetadata.id, fallback = mediaMetadata) { updated ->
+                                    syncUtils.likeSong(updated)
                                 }
-                                syncUtils.likeSong(s)
                             }
+                        } ?: database.toggleSongLikeAtomic(songId = mediaMetadata.id, fallback = mediaMetadata) { updated ->
+                            syncUtils.likeSong(updated)
                         }
                     }
                 },
@@ -481,10 +502,8 @@ fun QueueMenu(
                                     )
                                 },
                                 onClick = {
-                                    if (mediaMetadata.artists.size == 1) {
-                                        navController.navigate("artist/${mediaMetadata.artists[0].id}")
-                                        playerBottomSheetState.collapseSoft()
-                                        onDismiss()
+                                    if (artists.size == 1) {
+                                        openArtist(artists[0])
                                     } else {
                                         showSelectArtistDialog = true
                                     }

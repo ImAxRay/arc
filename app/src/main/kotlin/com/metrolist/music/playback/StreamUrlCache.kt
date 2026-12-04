@@ -18,10 +18,18 @@ internal data class CachedStreamUrl(
     val useRangeChunks: Boolean = false,
 )
 
+internal fun isGoogleVideoHost(url: String): Boolean {
+    val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
+    return host == "googlevideo.com" || host.endsWith(".googlevideo.com")
+}
+
 internal fun DataSpec.withResolvedStream(stream: CachedStreamUrl): DataSpec {
     val resolved =
         withUri(stream.url.toUri())
             .withRequestHeaders(httpRequestHeaders + stream.requestHeaders)
+    // googlevideo.com streams are chunked transparently by BoundedRangeDataSource so CacheDataSource
+    // always receives the true Content-Range document size instead of truncating exo_len to one chunk.
+    if (isGoogleVideoHost(stream.url)) return resolved
     if ((!stream.requireBoundedRange && !stream.useRangeChunks) || stream.rangeChunkSizeBytes <= 0L) {
         return resolved
     }
@@ -112,6 +120,14 @@ internal class StreamUrlCache(
         synchronized(entries) {
             entries.remove(mediaId)
             advanceGeneration(mediaId)
+        }
+    }
+
+    fun clear() {
+        synchronized(entries) {
+            val keys = entries.keys.toList()
+            entries.clear()
+            keys.forEach(::advanceGeneration)
         }
     }
 

@@ -96,7 +96,7 @@ constructor(
             .map {
                 Triple(
                     Triple(
-                        it[SongFilterKey].toEnum(SongFilter.LIKED),
+                        it[SongFilterKey].toEnum(SongFilter.LIBRARY),
                         it[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE),
                         (it[SongSortDescendingKey] ?: true),
                     ),
@@ -108,12 +108,41 @@ constructor(
                 val (filter, sortType, descending) = filterSort
                 when (filter) {
                     SongFilter.LIBRARY -> database.songs(sortType, descending).map { it.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs) }
-                    SongFilter.LIKED -> database.likedSongs(sortType, descending).map { it.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs) }
                     SongFilter.DOWNLOADED -> database.downloadedSongs(sortType, descending).map { it.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs) }
                     SongFilter.UPLOADED -> database.uploadedSongs(sortType, descending).map { it.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs) }
                     SongFilter.DEVICE -> database.deviceSongs(sortType, descending)
                     SongFilter.DRIVE -> database.deviceSongs(sortType, descending, prefix = "DRIVE_")
                     SongFilter.UNTITLED -> database.deviceSongs(sortType, descending, prefix = com.metrolist.music.arc.UntitledMusic.PREFIX)
+                    SongFilter.RECENT ->
+                        kotlinx.coroutines.flow.combine(
+                            database.songsWithIdPrefix("LOCAL_"),
+                            database.songsWithIdPrefix("DRIVE_"),
+                            database.songsWithIdPrefix(com.metrolist.music.arc.UntitledMusic.PREFIX),
+                            com.metrolist.music.arc.NewSongs.entries,
+                        ) { phone, drive, untitled, seen -> (phone + drive + untitled).sortedByDescending { seen[it.id]?.seen ?: 0L } }
+                }
+            }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /** What a search looks through, whatever chip is on: the library plus every phone, Drive and Untitled song. */
+    val searchableSongs =
+        debouncedSearchQuery
+            .map { it.isNotBlank() }
+            .distinctUntilChanged()
+            .flatMapLatest { searching ->
+                if (!searching) {
+                    kotlinx.coroutines.flow.flowOf(emptyList())
+                } else {
+                    context.dataStore.data
+                        .map { Triple(it[SongSortTypeKey].toEnum(SongSortType.CREATE_DATE), it[SongSortDescendingKey] ?: true, (it[HideExplicitKey] ?: false) to (it[HideVideoSongsKey] ?: false)) }
+                        .distinctUntilChanged()
+                        .flatMapLatest { (sortType, descending, hide) ->
+                            kotlinx.coroutines.flow.combine(
+                                database.songs(sortType, descending).map { it.filterExplicit(hide.first).filterVideoSongs(hide.second) },
+                                database.songsWithIdPrefix("LOCAL_"),
+                                database.songsWithIdPrefix("DRIVE_"),
+                                database.songsWithIdPrefix(com.metrolist.music.arc.UntitledMusic.PREFIX),
+                            ) { library, phone, drive, untitled -> (library + phone + drive + untitled).distinctBy { it.id } }
+                        }
                 }
             }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 

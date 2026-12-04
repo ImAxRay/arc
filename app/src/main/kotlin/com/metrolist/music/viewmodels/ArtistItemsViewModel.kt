@@ -20,13 +20,13 @@ import com.metrolist.music.utils.dataStore
 import com.metrolist.music.arc.ArtistSongSort
 import com.metrolist.music.arc.artistAlbumYears
 import com.metrolist.music.arc.sortSongs
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -84,15 +84,16 @@ constructor(
                     ),
                 )                .onSuccess { artistItemsPage ->
                     val resolvedItems = YouTube.resolveArtistIds(artistItemsPage.items)
-                    val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                    val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                    val prefs = context.dataStore.data.first()
+                    val hideExplicit = prefs[HideExplicitKey] ?: false
+                    val hideVideoSongs = prefs[HideVideoSongsKey] ?: false
+                    val explicitFiltered = resolvedItems.distinctBy { it.id }.filterExplicit(hideExplicit)
+                    // Dedicated Videos / Live performances pages only contain video items; keep them visible when opened directly.
+                    val items = explicitFiltered.filterVideoSongs(hideVideoSongs).ifEmpty { explicitFiltered }
                     title.value = artistItemsPage.title
                     itemsPage.value =
                         ItemsPage(
-                            items = resolvedItems
-                                .distinctBy { it.id }
-                                .filterExplicit(hideExplicit)
-                                .filterVideoSongs(hideVideoSongs),
+                            items = items,
                             continuation = artistItemsPage.continuation,
                         )
                 }.onFailure {
@@ -113,15 +114,14 @@ constructor(
                 .artistItemsContinuation(continuation)
                 .onSuccess { artistItemsContinuationPage ->
                     val resolvedItems = YouTube.resolveArtistIds(artistItemsContinuationPage.items)
-                    val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                    val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                    val prefs = context.dataStore.data.first()
+                    val hideExplicit = prefs[HideExplicitKey] ?: false
+                    val hideVideoSongs = prefs[HideVideoSongsKey] ?: false
+                    val explicitFiltered = resolvedItems.filterExplicit(hideExplicit)
+                    val nextItems = explicitFiltered.filterVideoSongs(hideVideoSongs).ifEmpty { explicitFiltered }
                     itemsPage.update {
                         ItemsPage(
-                            items =
-                            (oldItemsPage.items + resolvedItems)
-                                .distinctBy { it.id }
-                                .filterExplicit(hideExplicit)
-                                .filterVideoSongs(hideVideoSongs),
+                            items = (oldItemsPage.items + nextItems).distinctBy { it.id },
                             continuation = artistItemsContinuationPage.continuation,
                         )
                     }

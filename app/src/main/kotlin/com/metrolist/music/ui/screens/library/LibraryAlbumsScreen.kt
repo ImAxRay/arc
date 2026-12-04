@@ -127,7 +127,7 @@ fun LibraryAlbumsScreen(
             ChipsRow(
                 chips =
                     listOf(
-                        AlbumFilter.LIKED to stringResource(R.string.filter_liked),
+                        AlbumFilter.LIKED to stringResource(R.string.arc_saved),
                         AlbumFilter.LIBRARY to stringResource(R.string.filter_library),
                         AlbumFilter.UPLOADED to stringResource(R.string.filter_uploaded),
                     ),

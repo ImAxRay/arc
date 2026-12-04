@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,6 +31,8 @@ fun LibraryScreen() {
     var filterType by rememberEnumPreference(ChipSortTypeKey, LibraryFilter.LIBRARY)
     var libraryViewType by rememberEnumPreference(AlbumViewTypeKey, LibraryViewType.GRID)
     var playlistViewType by rememberEnumPreference(PlaylistViewTypeKey, LibraryViewType.GRID)
+    val newSongs by com.metrolist.music.arc.NewSongs.entries.collectAsStateWithLifecycle()
+    val songsDot = remember(newSongs) { com.metrolist.music.arc.NewSongs.dotted(newSongs) }
 
     val filterContent = @Composable {
         Row {
@@ -44,6 +48,7 @@ fun LibraryScreen() {
                 onValueUpdate = {
                     filterType = if (filterType == it) LibraryFilter.LIBRARY else it
                 },
+                marked = if (songsDot) setOf(LibraryFilter.SONGS) else emptySet(),
                 modifier = Modifier.weight(1f),
             )
         }

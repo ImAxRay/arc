@@ -79,7 +79,6 @@ import kotlinx.coroutines.flow.drop
 @Composable
 fun LocalSearchScreen(
     query: String,
-    onDismiss: () -> Unit,
     isFromCache: Boolean = false,
     pureBlack: Boolean,
     viewModel: LocalSearchViewModel = hiltViewModel(),
@@ -208,10 +207,7 @@ fun LocalSearchScreen(
                                             menuState.show {
                                                 SongMenu(
                                                     originalSong = item,
-                                                    onDismiss = {
-                                                        onDismiss()
-                                                        menuState.dismiss()
-                                                    },
+                                                    onDismiss = menuState::dismiss,
                                                     isFromCache = isFromCache,
                                                 )
                                             }
@@ -256,7 +252,6 @@ fun LocalSearchScreen(
                                     Modifier
                                         .alpha(if (selection.active) 0.4f else 1f)
                                         .clickable(enabled = !selection.active) {
-                                            onDismiss()
                                             navController.navigate("album/${item.id}")
                                         }.animateItem(),
                             )
@@ -269,7 +264,6 @@ fun LocalSearchScreen(
                                     Modifier
                                         .alpha(if (selection.active) 0.4f else 1f)
                                         .clickable(enabled = !selection.active) {
-                                            onDismiss()
                                             navController.navigate("artist/${item.id}")
                                         }.animateItem(),
                             )
@@ -282,7 +276,6 @@ fun LocalSearchScreen(
                                     Modifier
                                         .alpha(if (selection.active) 0.4f else 1f)
                                         .clickable(enabled = !selection.active) {
-                                            onDismiss()
                                             navController.navigate("local_playlist/${item.id}")
                                         }.animateItem(),
                             )

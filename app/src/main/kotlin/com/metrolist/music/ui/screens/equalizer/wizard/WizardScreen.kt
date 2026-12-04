@@ -1,5 +1,6 @@
 package com.metrolist.music.ui.screens.equalizer.wizard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
@@ -62,6 +63,7 @@ private fun WizardScreenContent(
     onBackClicked: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
+    BackHandler(enabled = state.canGoBack, onBack = onBackClicked)
     Scaffold(
         topBar = {
             TopAppBar(

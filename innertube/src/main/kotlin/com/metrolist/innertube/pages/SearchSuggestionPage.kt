@@ -144,7 +144,14 @@ object SearchSuggestionPage {
                 val metadataRuns = renderer.flexColumns
                     .drop(1)
                     .flatMap { it.musicResponsiveListItemFlexColumnRenderer.text?.runs.orEmpty() }
+                val secondaryLine = renderer.flexColumns
+                    .getOrNull(1)
+                    ?.musicResponsiveListItemFlexColumnRenderer
+                    ?.text
+                    ?.runs
+                    ?.splitBySeparator()
                 val artists = PageHelper.extractArtists(metadataRuns)
+                    .ifEmpty { PageHelper.extractSongArtistsOrPlain(secondaryLine) }
                 SongItem(
                     id = renderer.videoId ?: return null,
                     title =
@@ -267,7 +274,7 @@ object SearchSuggestionPage {
                             ?.runs
                             ?.firstOrNull()
                             ?.text ?: return null,
-                    artists = PageHelper.extractArtists(secondaryLine.getOrNull(1)),
+                    artists = PageHelper.extractArtistsOrPlain(secondaryLine, hasTypePrefix = true),
                     year =
                         secondaryLine
                             .lastOrNull()

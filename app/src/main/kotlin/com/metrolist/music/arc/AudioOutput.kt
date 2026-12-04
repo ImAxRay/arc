@@ -1,11 +1,16 @@
 package com.metrolist.music.arc
 
 import android.content.Context
+import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioMixerAttributes
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -21,6 +27,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.mediarouter.app.SystemOutputSwitcherDialogController
 import com.metrolist.music.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import timber.log.Timber
 import java.util.Locale
 
 val ArcAudioDetailsKey = booleanPreferencesKey("arcAudioDetails")
@@ -64,6 +74,108 @@ private fun outputIcon(audio: AudioManager): Int {
 
 private val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
 private val WIRED = setOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE)
+private val USB_DAC = setOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)
+
+/**
+ * Manages native Android 14+ (API 34+) bit-perfect mixer routing for attached USB DACs.
+ * When active, [MusicService] can also bypass software DSP processors so lossless PCM reaches the DAC untouched.
+ */
+object UsbDacAudio {
+    private val _bitPerfectActive = MutableStateFlow(false)
+    val bitPerfectActive: StateFlow<Boolean> = _bitPerfectActive.asStateFlow()
+
+    private var appliedDeviceId: Int? = null
+
+    fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+    fun connectedUsbDevice(audioManager: AudioManager): AudioDeviceInfo? =
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in USB_DAC }
+
+    fun update(
+        audioManager: AudioManager,
+        enabled: Boolean,
+        sampleRate: Int,
+        pcmEncoding: Int,
+    ): Boolean {
+        if (!isSupported()) {
+            _bitPerfectActive.value = false
+            return false
+        }
+        return updateApi34(audioManager, enabled, sampleRate, pcmEncoding)
+    }
+
+    fun clear(audioManager: AudioManager) {
+        if (isSupported()) {
+            clearApi34(audioManager)
+        }
+        _bitPerfectActive.value = false
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun updateApi34(
+        audioManager: AudioManager,
+        enabled: Boolean,
+        sampleRate: Int,
+        pcmEncoding: Int,
+    ): Boolean {
+        val usbDevice = connectedUsbDevice(audioManager)
+        if (!enabled || usbDevice == null) {
+            clearApi34(audioManager)
+            _bitPerfectActive.value = false
+            return false
+        }
+        val attrs = mediaAudioAttributes()
+        val supported = runCatching { audioManager.getSupportedMixerAttributes(usbDevice) }.getOrDefault(emptyList())
+        val bitPerfectOptions = supported.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+        if (bitPerfectOptions.isEmpty()) {
+            clearApi34(audioManager)
+            _bitPerfectActive.value = false
+            return false
+        }
+        val wantedEncoding = toPlatformEncoding(pcmEncoding)
+        val best =
+            bitPerfectOptions.firstOrNull {
+                it.format.sampleRate == sampleRate && (wantedEncoding == null || it.format.encoding == wantedEncoding)
+            } ?: bitPerfectOptions.firstOrNull { it.format.sampleRate == sampleRate }
+                ?: bitPerfectOptions.maxByOrNull { it.format.sampleRate }
+
+        val applied =
+            best != null && runCatching {
+                audioManager.setPreferredMixerAttributes(attrs, usbDevice, best)
+            }.onFailure { Timber.w(it, "Failed to apply USB bit-perfect mixer attributes") }.getOrDefault(false)
+
+        appliedDeviceId = if (applied) usbDevice.id else null
+        _bitPerfectActive.value = applied
+        return applied
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun clearApi34(audioManager: AudioManager) {
+        val attrs = mediaAudioAttributes()
+        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
+            it.type in USB_DAC || it.id == appliedDeviceId
+        }
+        devices.forEach { device ->
+            runCatching { audioManager.clearPreferredMixerAttributes(attrs, device) }
+        }
+        appliedDeviceId = null
+    }
+
+    private fun mediaAudioAttributes(): PlatformAudioAttributes =
+        PlatformAudioAttributes.Builder()
+            .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+            .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+    private fun toPlatformEncoding(exoEncoding: Int): Int? =
+        when (exoEncoding) {
+            C.ENCODING_PCM_16BIT -> AudioFormat.ENCODING_PCM_16BIT
+            C.ENCODING_PCM_24BIT -> AudioFormat.ENCODING_PCM_24BIT_PACKED
+            C.ENCODING_PCM_32BIT -> AudioFormat.ENCODING_PCM_32BIT
+            C.ENCODING_PCM_FLOAT -> AudioFormat.ENCODING_PCM_FLOAT
+            else -> null
+        }
+}
 
 /**
  * A short line about what is playing, like "OPUS · 141 kbps" or "FLAC · 24-bit · 96 kHz": lossy streams are told
@@ -73,6 +185,7 @@ private val WIRED = setOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo
 @Composable
 fun rememberAudioDetails(player: Player, storedBitrate: Int?): String? {
     var format by remember(player) { mutableStateOf(audioFormat(player.currentTracks)) }
+    val bitPerfect by UsbDacAudio.bitPerfectActive.collectAsStateWithLifecycle()
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
@@ -83,7 +196,8 @@ fun rememberAudioDetails(player: Player, storedBitrate: Int?): String? {
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    return format?.let { describe(it, storedBitrate) }
+    val base = format?.let { describe(it, storedBitrate) } ?: return null
+    return if (bitPerfect) "$base · USB Bit-Perfect" else base
 }
 
 private fun audioFormat(tracks: Tracks): Format? =
@@ -102,6 +216,10 @@ private fun describe(format: Format, storedBitrate: Int?): String? {
             MimeTypes.AUDIO_MPEG -> "MP3"
             MimeTypes.AUDIO_VORBIS -> "VORBIS"
             MimeTypes.AUDIO_RAW, MimeTypes.AUDIO_WAV -> "PCM"
+            "audio/aiff", "audio/x-aiff" -> "AIFF"
+            "audio/x-wavpack", "audio/wavpack" -> "WAVPACK"
+            "audio/x-ape", "audio/ape" -> "APE"
+            "audio/dsd", "audio/x-dsf" -> "DSD"
             MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "DOLBY"
             else -> mime.substringAfter('/').uppercase(Locale.ROOT)
         }
@@ -117,7 +235,20 @@ private fun describe(format: Format, storedBitrate: Int?): String? {
     return parts.joinToString(" · ")
 }
 
-private val LOSSLESS = setOf(MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_ALAC, MimeTypes.AUDIO_RAW, MimeTypes.AUDIO_WAV)
+private val LOSSLESS = setOf(
+    MimeTypes.AUDIO_FLAC,
+    MimeTypes.AUDIO_ALAC,
+    MimeTypes.AUDIO_RAW,
+    MimeTypes.AUDIO_WAV,
+    "audio/aiff",
+    "audio/x-aiff",
+    "audio/x-wavpack",
+    "audio/wavpack",
+    "audio/x-ape",
+    "audio/ape",
+    "audio/dsd",
+    "audio/x-dsf",
+)
 
 private fun bitDepth(encoding: Int) =
     when (encoding) {

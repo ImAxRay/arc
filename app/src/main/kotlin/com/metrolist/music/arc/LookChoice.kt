@@ -61,7 +61,7 @@ fun FirstLookChoice() {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { choose(null) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = { choose(VisualMode.NORMAL) }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text(stringResource(R.string.arc_look_title), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(6.dp))
@@ -72,7 +72,7 @@ fun FirstLookChoice() {
             )
             Spacer(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                VisualMode.entries.forEach { mode ->
+                listOf(VisualMode.NORMAL, VisualMode.FULL, VisualMode.SAVER).forEach { mode ->
                     LookCard(if (mode == VisualMode.SAVER) HomeBackground.OFF else HomeBackground.FIELD, mode.label, mode.desc) { choose(mode) }
                 }
             }
@@ -100,7 +100,7 @@ private fun LookCard(backdrop: HomeBackground, title: Int, desc: Int, onClick: (
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.background),
         ) {
-            HomeBackdrop(backdrop, colors.background, colors.primary)
+            HomeBackdrop(backdrop, colors.background, colors.primary, colors.secondary, colors.tertiary)
         }
         Spacer(Modifier.width(14.dp))
         Column {

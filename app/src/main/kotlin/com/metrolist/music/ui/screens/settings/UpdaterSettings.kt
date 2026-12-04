@@ -5,6 +5,7 @@
 
 package com.metrolist.music.ui.screens.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.music.arc.displayVersion
 import com.metrolist.music.arc.arcScroll
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import com.metrolist.music.arc.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -173,7 +173,7 @@ fun UpdaterScreen(
         }
 
         if (updateAvailable && latestVersion != null) {
-            val updateState by com.metrolist.music.arc.AppUpdate.state.collectAsState()
+            val updateState by com.metrolist.music.arc.AppUpdate.state.collectAsStateWithLifecycle()
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = updateState !is com.metrolist.music.arc.AppUpdate.State.Downloading &&

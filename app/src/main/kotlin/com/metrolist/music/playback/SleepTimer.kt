@@ -22,10 +22,30 @@ class SleepTimer(
     private val scope: CoroutineScope,
     var player: Player,
     private val onVolumeMultiplierChanged: (Float) -> Unit = {},
+    private val onPauseRequested: () -> Unit = {},
 ) : Player.Listener {
-    private companion object {
-        private const val TIMER_TICK_MS = 1000L
-        private const val FADE_OUT_WINDOW_MS = 60_000L
+    internal companion object {
+        internal const val TIMER_TICK_MS = 1000L
+        internal const val FADE_OUT_WINDOW_MS = 60_000L
+
+        // delay() doesn't count deep sleep, so a long wait while paused would fire late after resuming
+        internal const val MAX_WAIT_MS = 60_000L
+
+        internal fun nextDelayMs(
+            remainingMs: Long,
+            fadeOut: Boolean,
+            stopAfterCurrentSong: Boolean,
+        ): Long {
+            if (remainingMs <= 0L) return 0L
+            if (fadeOut && !stopAfterCurrentSong) {
+                return if (remainingMs > FADE_OUT_WINDOW_MS) {
+                    minOf(remainingMs - FADE_OUT_WINDOW_MS, MAX_WAIT_MS)
+                } else {
+                    minOf(TIMER_TICK_MS, remainingMs)
+                }
+            }
+            return minOf(remainingMs, MAX_WAIT_MS)
+        }
     }
 
     private var sleepTimerJob: Job? = null
@@ -78,6 +98,7 @@ class SleepTimer(
             sleepTimerJob =
                 scope.launch {
                     while (this@SleepTimer.isActive) {
+                        val nextWaitMs: Long
                         if (triggerTime != -1L) {
                             val remainingMs = triggerTime - System.currentTimeMillis()
                             if (remainingMs <= 0L) {
@@ -88,18 +109,25 @@ class SleepTimer(
                                     if (!fadeOutEnabled) {
                                         break
                                     }
+                                    nextWaitMs = TIMER_TICK_MS
                                 } else {
                                     completeTimerAndPause()
                                     break
                                 }
-                            } else if (fadeOutEnabled && !stopAfterCurrentSongOnTimeout) {
-                                updateVolumeMultiplierForRemainingTime(remainingMs)
+                            } else {
+                                if (fadeOutEnabled && !stopAfterCurrentSongOnTimeout) {
+                                    updateVolumeMultiplierForRemainingTime(remainingMs)
+                                }
+                                nextWaitMs = nextDelayMs(remainingMs, fadeOutEnabled, stopAfterCurrentSongOnTimeout)
                             }
                         } else if (pauseWhenSongEnd && fadeOutEnabled) {
                             updateVolumeMultiplierForCurrentSong()
+                            nextWaitMs = TIMER_TICK_MS
+                        } else {
+                            break
                         }
 
-                        delay(TIMER_TICK_MS)
+                        delay(nextWaitMs)
                     }
                 }
         }
@@ -152,6 +180,7 @@ class SleepTimer(
         triggerTime = -1L
         updateVolumeMultiplier(1f)
         player.pause()
+        onPauseRequested()
     }
 
     private fun updateVolumeMultiplierForRemainingTime(remainingMs: Long) {

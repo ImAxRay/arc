@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -36,11 +38,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.cos
 import kotlin.math.sin
 
 internal val PlaySize = 64.dp
 internal val IconTarget = 48.dp
+internal val ArcIconTouch = 60.dp
+internal val ExtraIconTouchHeight = 60.dp
 private val ArcRadius = 104.dp
 val CornerBoxHeight = 164.dp
 private val Edge = 4.dp
@@ -53,9 +58,23 @@ private val ExtrasHeight = PlaySize + Edge * 2
  */
 @Composable
 fun CornerExtras(extras: List<CapsuleButton>, side: Float, width: Dp, content: Color) {
+    val centres = extraCentres(extras.size, side, width)
+    val cellWidth =
+        if (centres.size >= 2) {
+            kotlin.math.abs((centres[1] - centres[0]).value).dp.coerceAtLeast(IconTarget)
+        } else {
+            ExtraStep
+        }
     Box(Modifier.size(width, ExtrasHeight)) {
-        extraCentres(extras.size, side, width).forEachIndexed { index, x ->
-            FloatingIcon(extras[index], content, Modifier.offset(x - IconTarget / 2, ExtrasHeight / 2 - IconTarget / 2), toggle = true)
+        centres.forEachIndexed { index, x ->
+            FloatingIcon(
+                button = extras[index],
+                content = content,
+                modifier = Modifier.offset(x - cellWidth / 2, ExtrasHeight / 2 - ExtraIconTouchHeight / 2),
+                toggle = true,
+                touchWidth = cellWidth,
+                touchHeight = ExtraIconTouchHeight,
+            )
         }
     }
 }
@@ -98,13 +117,13 @@ internal fun PlayButton(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     hold: PlayHold,
-    fill: Color,
-    tint: Color,
+    fill: () -> Color,
+    tint: () -> Color,
     modifier: Modifier,
 ) {
     val currentHold by rememberUpdatedState(hold)
     val held = remember { mutableStateOf(false) }
-    val snippet by com.metrolist.music.arc.snippet.Snippet.recording.collectAsState()
+    val snippet by com.metrolist.music.arc.snippet.Snippet.recording.collectAsStateWithLifecycle()
     val stopsSnippet = snippet?.locked == true
     val interactions = remember { MutableInteractionSource() }
     val glow = rememberPressDisc(interactions)
@@ -120,8 +139,8 @@ internal fun PlayButton(
                         val radius = size.minDimension * 0.95f
                         drawCircle(
                             Brush.radialGradient(
-                                0f to fill.copy(alpha = 0.6f * g),
-                                0.5f to fill.copy(alpha = 0.35f * g),
+                                0f to fill().copy(alpha = 0.6f * g),
+                                0.5f to fill().copy(alpha = 0.35f * g),
                                 1f to Color.Transparent,
                                 center = center,
                                 radius = radius,
@@ -133,12 +152,15 @@ internal fun PlayButton(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // summed deltas, not position - down: the button slides to the corner mid-hold (snippet lyrics)
+                        var moved = Offset.Zero
                         try {
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                moved += change.positionChangeIgnoreConsumed()
                                 if (held.value) {
                                     change.consume()
-                                    currentHold.onMove(change.position - down.position)
+                                    currentHold.onMove(moved)
                                 }
                                 if (!change.pressed) break
                             }
@@ -150,7 +172,7 @@ internal fun PlayButton(
                         }
                     }
                 }.clip(CircleShape)
-                .background(fill)
+                .drawBehind { drawRect(fill()) }
                 .combinedClickable(
                     interactionSource = interactions,
                     indication = LocalIndication.current,
@@ -163,16 +185,24 @@ internal fun PlayButton(
                 ),
     ) {
         if (stopsSnippet) {
-            Box(Modifier.size(22.dp).background(tint, androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
+            Box(Modifier.size(22.dp).background(tint(), androidx.compose.foundation.shape.RoundedCornerShape(5.dp)))
         } else {
-            Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(30.dp))
+            Icon(painterResource(icon), null, tint = tint(), modifier = Modifier.size(30.dp))
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun FloatingIcon(button: CapsuleButton, content: Color, modifier: Modifier, toggle: Boolean = false, remoteTaps: Int = 0) {
+internal fun FloatingIcon(
+    button: CapsuleButton,
+    content: Color,
+    modifier: Modifier,
+    toggle: Boolean = false,
+    remoteTaps: Int = 0,
+    touchWidth: Dp = IconTarget,
+    touchHeight: Dp = IconTarget,
+) {
     val icon = button.icon ?: return
     val tint = button.tint ?: if (toggle && !button.active) content.copy(alpha = 0.6f) else content
     Box(
@@ -180,9 +210,9 @@ internal fun FloatingIcon(button: CapsuleButton, content: Color, modifier: Modif
         modifier =
             modifier
                 .tapBounce(remoteTaps, tick = button.tickOnPress)
-                .size(IconTarget)
+                .size(width = touchWidth, height = touchHeight)
                 .alpha(if (button.enabled) 1f else 0.35f)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(16.dp))
                 .combinedClickable(enabled = button.enabled, onClick = button.onClick, onLongClick = button.onLongClick),
     ) {
         Icon(painterResource(icon), null, tint = tint, modifier = button.iconModifier.size(26.dp))
@@ -191,7 +221,7 @@ internal fun FloatingIcon(button: CapsuleButton, content: Color, modifier: Modif
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
+                    .padding(bottom = ((touchHeight - IconTarget) / 2 + 4.dp).coerceAtLeast(4.dp))
                     .size(4.dp)
                     .background(content, CircleShape),
             )

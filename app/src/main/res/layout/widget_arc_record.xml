@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sized for a 186dp record; ArcWidgetManager resizes the box and the label together. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/arc_record"
+    android:layout_width="242dp"
+    android:layout_height="372dp"
+    android:layout_gravity="end|center_vertical"
+    android:layout_marginTop="5dp"
+    android:layout_marginEnd="-46dp">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/arc_widget_record" />
+
+    <!-- The round clip stays put while the square cover turns or coasts inside it. -->
+    <FrameLayout
+        android:id="@+id/arc_disc"
+        android:layout_width="80dp"
+        android:layout_height="80dp"
+        android:layout_gravity="center"
+        android:background="@drawable/arc_widget_label"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/arc_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/album_art"
+            android:scaleType="centerCrop"
+            android:src="@drawable/arc_widget_blank" />
+
+        <!-- Plays a one-shot decelerating coast when pausing so the vinyl stops with momentum. -->
+        <ViewFlipper
+            android:id="@+id/arc_coast"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:autoStart="false"
+            android:inAnimation="@anim/arc_widget_coast"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/arc_cover_coast_a"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop" />
+
+            <ImageView
+                android:id="@+id/arc_cover_coast_b"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop" />
+        </ViewFlipper>
+
+        <!-- ArcWidgetManager adds a new spinner here each time playback starts. -->
+        <FrameLayout
+            android:id="@+id/arc_spin_box"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+
+    <ImageView
+        android:layout_width="7dp"
+        android:layout_height="7dp"
+        android:layout_gravity="center"
+        android:importantForAccessibility="no"
+        android:src="@drawable/arc_widget_hole" />
+
+    <!-- World Pinch tonearm: slides vertically with song progress and pulls back along its curve on pause. -->
+    <FrameLayout
+        android:id="@+id/arc_arm_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <ImageView
+            android:id="@+id/arc_arm_shadow"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/arc_widget_arm_shadow_selector" />
+
+        <ImageView
+            android:id="@+id/arc_arm"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/arc_widget_arm_selector" />
+    </FrameLayout>
+
+    <!-- Plays and pauses when tapping the record label. -->
+    <FrameLayout
+        android:id="@+id/arc_hit"
+        android:layout_width="80dp"
+        android:layout_height="80dp"
+        android:layout_gravity="center"
+        android:contentDescription="@string/play_pause" />
+</FrameLayout>

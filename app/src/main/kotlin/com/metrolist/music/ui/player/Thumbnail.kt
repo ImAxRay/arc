@@ -38,28 +38,24 @@ import androidx.compose.runtime.Composable
 import com.metrolist.music.arc.MotionCover
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.arc.MusicVideoLayer
-import com.metrolist.music.arc.VideoToggle
-import com.metrolist.music.arc.ArcVideoButtonKey
 import androidx.compose.foundation.layout.asPaddingValues
 import com.metrolist.music.arc.WatchButton
-import androidx.compose.foundation.layout.Row
 import com.metrolist.music.arc.VideoState
 import com.metrolist.music.arc.VideoView
 import com.metrolist.music.arc.rememberSongVideo
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.windowInsetsPadding
 import com.metrolist.music.models.MediaMetadata
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,18 +87,14 @@ import coil3.request.transformations
 import com.metrolist.music.LocalListenTogetherManager
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
-import com.metrolist.music.constants.CropAlbumArtKey
-import com.metrolist.music.constants.HidePlayerThumbnailKey
-import com.metrolist.music.constants.PlayerBackgroundStyle
-import com.metrolist.music.constants.PlayerBackgroundStyleKey
 import com.metrolist.music.constants.PlayerHorizontalPadding
-import com.metrolist.music.constants.SwipeThumbnailKey
 import com.metrolist.music.constants.ThumbnailCornerRadius
 import com.metrolist.music.listentogether.RoomRole
 import com.metrolist.music.ui.component.CastButton
-import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.DragInteraction
+import kotlinx.coroutines.launch
 
 /**
  * Pre-calculated thumbnail dimensions to avoid repeated calculations during recomposition.
@@ -200,20 +192,6 @@ private fun getMediaItems(
     return MediaItemsData(items, currentMediaIndex)
 }
 
-/**
- * Get text color based on player background style.
- * Computed once per background style change.
- */
-@Stable
-@Composable
-private fun getTextColor(playerBackground: PlayerBackgroundStyle): Color {
-    return when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onBackground
-        PlayerBackgroundStyle.BLUR -> Color.White
-        PlayerBackgroundStyle.GRADIENT -> Color.White
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Thumbnail(
@@ -230,8 +208,8 @@ fun Thumbnail(
     val layoutDirection = LocalLayoutDirection.current
 
     // Collect states
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
-    val error by playerConnection.error.collectAsState()
+    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    val error by playerConnection.error.collectAsStateWithLifecycle()
     val queueTitle by playerConnection.queueTitle.collectAsStateWithLifecycle()
     val canSkipPrevious by playerConnection.canSkipPrevious.collectAsStateWithLifecycle()
     val canSkipNext by playerConnection.canSkipNext.collectAsStateWithLifecycle()
@@ -239,15 +217,8 @@ fun Thumbnail(
 
     // Preferences - computed once
     // Disable swipe for Listen Together guests
-    val swipeThumbnailPref = true
-    val swipeThumbnail = swipeThumbnailPref && !isListenTogetherGuest
-    // Arc always shows the cover; hiding it broke the player's layout.
-    val hidePlayerThumbnail = false
-    val cropAlbumArt = false
-    val playerBackground = PlayerBackgroundStyle.DEFAULT
-    
-    // Pre-calculate text color based on background style
-    val textBackgroundColor = getTextColor(playerBackground)
+    val swipeThumbnail = !isListenTogetherGuest
+    val textBackgroundColor = MaterialTheme.colorScheme.onBackground
     
     // Grid state
     val thumbnailLazyGridState = rememberLazyGridState()
@@ -280,17 +251,35 @@ fun Thumbnail(
 
     // Current item tracking - derived state for efficiency
     val currentItem by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemIndex } }
-    val itemScrollOffset by remember { derivedStateOf { thumbnailLazyGridState.firstVisibleItemScrollOffset } }
 
-    // Handle swipe to change song
-    LaunchedEffect(itemScrollOffset) {
-        if (!thumbnailLazyGridState.isScrollInProgress || !swipeThumbnail || itemScrollOffset != 0 || currentMediaIndex < 0) return@LaunchedEffect
-
-        if (currentItem > currentMediaIndex && canSkipNext) {
-            playerConnection.player.seekToNext()
-        } else if (currentItem < currentMediaIndex && canSkipPrevious) {
-            playerConnection.player.seekToPreviousMediaItem()
+    // Handle swipe to change song. Read in a flow, not in composition, so a swipe doesn't rebuild the cover every frame.
+    // Compared by song id with the player itself, so the scroll that follows a song change can't trigger another skip.
+    LaunchedEffect(swipeThumbnail) {
+        if (!swipeThumbnail) return@LaunchedEffect
+        // only a finger can change the song here; the grid's own scroll to the new cover never does
+        var dragged = false
+        launch { thumbnailLazyGridState.interactionSource.interactions.collect { if (it is DragInteraction.Start) dragged = true } }
+        // waits for a cover to sit exactly in place: scrolling can pause between letting go and the snap
+        snapshotFlow {
+            if (thumbnailLazyGridState.isScrollInProgress) null
+            else thumbnailLazyGridState.layoutInfo.visibleItemsInfo.firstOrNull { it.offset.x == 0 }?.key
         }
+            .collect { settledKey ->
+                if (settledKey == null || !dragged) return@collect
+                dragged = false
+                val settledId = (settledKey as? String)?.substringBefore('#') ?: return@collect
+                val player = playerConnection.player
+                if (settledId == player.currentMediaItem?.mediaId) return@collect
+                val timeline = player.currentTimeline
+                if (timeline.isEmpty) return@collect
+                val next = timeline.getNextWindowIndex(player.currentMediaItemIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                val previous = timeline.getPreviousWindowIndex(player.currentMediaItemIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+                if (next != C.INDEX_UNSET && player.getMediaItemAt(next).mediaId == settledId) {
+                    player.seekToNext()
+                } else if (previous != C.INDEX_UNSET && player.getMediaItemAt(previous).mediaId == settledId) {
+                    player.seekToPreviousMediaItem()
+                }
+            }
     }
 
     // Update position when song changes
@@ -422,8 +411,6 @@ fun Thumbnail(
                             ThumbnailItem(
                                 item = item,
                                 dimensions = dimensions,
-                                hidePlayerThumbnail = hidePlayerThumbnail,
-                                cropAlbumArt = cropAlbumArt,
                                 textBackgroundColor = textBackgroundColor,
                                 layoutDirection = layoutDirection,
                                 onSeek = onSeekCallback,
@@ -523,8 +510,6 @@ private fun ThumbnailHeader(
 private fun ThumbnailItem(
     item: MediaItem,
     dimensions: ThumbnailDimensions,
-    hidePlayerThumbnail: Boolean,
-    cropAlbumArt: Boolean,
     textBackgroundColor: Color,
     layoutDirection: LayoutDirection,
     onSeek: (String, Boolean) -> Unit,
@@ -598,50 +583,37 @@ private fun ThumbnailItem(
                 .size(dimensions.thumbnailSize)
                 .clip(RoundedCornerShape(dimensions.cornerRadius))
         ) {
-            if (hidePlayerThumbnail) {
-                HiddenThumbnailPlaceholder(textBackgroundColor = textBackgroundColor)
+            val artworkUriToUse = if (item.mediaId == currentMediaId && !currentMediaThumbnail.isNullOrBlank()) {
+                currentMediaThumbnail
             } else {
-                val artworkUriToUse = if (item.mediaId == currentMediaId && !currentMediaThumbnail.isNullOrBlank()) {
-                    currentMediaThumbnail
-                } else {
-                    item.metadata?.thumbnailUrl ?: item.mediaMetadata.artworkUri?.toString()
-                }
+                item.metadata?.thumbnailUrl ?: item.mediaMetadata.artworkUri?.toString()
+            }
 
-                ThumbnailImage(
-                    artworkUri = artworkUriToUse,
-                    // Edge to edge there's no room for letterboxing, so 16:9 video thumbnails are cropped square.
-                    cropArtwork = cropAlbumArt || dimensions.padding == 0.dp,
-                    fadeEmpty = dimensions.padding == 0.dp,
-                )
-                if (currentMetadata != null && item.mediaId == currentMetadata.id) {
-                    val video = rememberSongVideo(currentMetadata)
-                    val view by VideoState.view
-                    val videoView = if (video == null) VideoView.SONG else view
-                    if (videoView == VideoView.SONG) {
-                        MotionCover(
-                            title = currentMetadata.title,
-                            artist = currentMetadata.artists.firstOrNull()?.name.orEmpty(),
-                            album = currentMetadata.album?.title,
-                            active = motionActive,
-                        )
-                    }
-                    val watching by VideoState.watching
-                    val bareTop = dimensions.padding == 0.dp
-                    if (video != null && videoView == VideoView.VIDEO) {
-                        // under the player's top row of buttons, so neither covers the other
-                        val top = if (bareTop) WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 64.dp else 0.dp
-                        MusicVideoLayer(video.videoId, video::time, crop = false, active = videoActive && !watching, top = top, report = bareTop) {
-                            WatchButton(Modifier.align(Alignment.BottomEnd).padding(8.dp))
-                        }
-                    }
-                    val showButton by rememberPreference(ArcVideoButtonKey, true)
-                    if (video != null && showButton) {
-                        VideoToggle(
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .then(if (dimensions.padding == 0.dp) Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility) else Modifier)
-                                .padding(top = 12.dp),
-                        )
+            ThumbnailImage(
+                artworkUri = artworkUriToUse,
+                // Edge to edge there's no room for letterboxing, so 16:9 video thumbnails are cropped square.
+                cropArtwork = dimensions.padding == 0.dp,
+                fadeEmpty = dimensions.padding == 0.dp,
+            )
+            if (currentMetadata != null && item.mediaId == currentMetadata.id) {
+                val video = rememberSongVideo(currentMetadata)
+                val view by VideoState.view
+                val videoView = if (video == null) VideoView.SONG else view
+                if (videoView == VideoView.SONG) {
+                    MotionCover(
+                        title = currentMetadata.title,
+                        artist = currentMetadata.artists.firstOrNull()?.name.orEmpty(),
+                        album = currentMetadata.album?.title,
+                        active = motionActive,
+                    )
+                }
+                val watching by VideoState.watching
+                val bareTop = dimensions.padding == 0.dp
+                if (video != null && videoView == VideoView.VIDEO) {
+                    // under the player's top row of buttons, so neither covers the other
+                    val top = if (bareTop) WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 64.dp else 0.dp
+                    MusicVideoLayer(video.videoId, video::time, crop = false, active = videoActive && !watching, top = top, report = bareTop) {
+                        WatchButton(Modifier.align(Alignment.BottomEnd).padding(8.dp))
                     }
                 }
             }
@@ -654,29 +626,6 @@ private fun ThumbnailItem(
                 tintColor = textBackgroundColor
             )
         }
-    }
-}
-
-/**
- * Placeholder shown when thumbnail is hidden.
- */
-@Composable
-private fun HiddenThumbnailPlaceholder(
-    textBackgroundColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.small_icon),
-            contentDescription = stringResource(R.string.hide_player_thumbnail),
-            tint = textBackgroundColor.copy(alpha = 0.7f),
-            modifier = Modifier.size(120.dp)
-        )
     }
 }
 
@@ -698,10 +647,6 @@ private fun ThumbnailImage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                // Use offscreen compositing for hardware acceleration during animations
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
             .then(
                 // Edge to edge, a song without a cover would end in a hard line against the player's ground; it melts into it instead.
                 if (fadeEmpty && !loaded) {
@@ -722,15 +667,22 @@ private fun ThumbnailImage(
         }
         val sharper = remember(artworkUri) { com.metrolist.music.arc.Covers.sharper(artworkUri) }
         var useSharper by remember(artworkUri) { mutableStateOf(sharper != null) }
+        val context = LocalContext.current
+        val data = if (useSharper) sharper else artworkUri?.resize(1080, 1080)
+        val request =
+            remember(context, data, lastCover) {
+                ImageRequest.Builder(context)
+                    .data(data)
+                    .size(1080, 1080)
+                    .placeholderMemoryCacheKey(lastCover)
+                    .transformations(com.metrolist.music.arc.LetterboxCrop)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .networkCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(if (useSharper) sharper else artworkUri?.resize(1080, 1080))
-                .placeholderMemoryCacheKey(lastCover)
-                .transformations(com.metrolist.music.arc.LetterboxCrop)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .networkCachePolicy(CachePolicy.ENABLED)
-                .build(),
+            model = request,
             contentDescription = null,
             contentScale = if (cropArtwork) ContentScale.Crop else ContentScale.Fit,
             onError = { if (useSharper) useSharper = false else failed = true },

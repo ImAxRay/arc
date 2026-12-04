@@ -19,7 +19,6 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
-import coil3.request.CachePolicy
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import com.metrolist.innertube.YouTube
@@ -78,7 +77,6 @@ class App :
 
         // Install crash handler first
         CrashHandler.install(this)
-        ArtistNameAliases.initialize(this)
 
         // preferencesDataStore uses filesDir/datastore; proactive mkdir reduces failures on odd ROM states
         try {
@@ -91,10 +89,15 @@ class App :
         }
 
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
-        com.metrolist.music.lyrics.JapaneseDictionary.init(this)
+        applicationScope.launch(Dispatchers.IO) {
+            ArtistNameAliases.initialize(this@App)
+            com.metrolist.music.lyrics.JapaneseDictionary.init(this@App)
+            com.metrolist.music.arc.Usage.init(this@App)
+        }
         applicationScope.launch(Dispatchers.IO) { com.metrolist.music.arc.OwnMusicSync.onAppStart(this@App, database) }
+        applicationScope.launch(Dispatchers.IO) { com.metrolist.music.arc.NewSongs.watch(this@App, database) }
+        applicationScope.launch(Dispatchers.IO) { com.metrolist.music.arc.OwnMusicSync.watchPhone(this@App, database) }
         InnerTubeXPlayer.initialize(this)
-        com.metrolist.music.arc.Usage.init(this)
         com.metrolist.music.arc.Visuals.init(this, applicationScope)
         applicationScope.launch {
             dataStore.data
@@ -108,18 +111,17 @@ class App :
             cachedCoilCacheSize = dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
         }
 
-        // تهيئة إعدادات التطبيق عند الإقلاع
         applicationScope.launch {
             // Apply settings, including proxy configuration, before building extraction transport.
             initializeSettings()
 
             // Warm player config, cipher, and optional PO-token state off the first-play path.
             launch(Dispatchers.IO) {
-                delay(2500)
+                delay(300)
                 var waitedMs = 0
                 while (YouTube.visitorData == null && waitedMs < 12_000) {
-                    delay(500)
-                    waitedMs += 500
+                    delay(250)
+                    waitedMs += 250
                 }
                 runCatching { InnerTubeXPlayer.prewarm() }
             }
@@ -277,27 +279,22 @@ class App :
 
         applicationScope.launch(Dispatchers.IO) {
             dataStore.data
-                .map { Triple(it[ContentCountryKey], it[ContentLanguageKey], it[AppLanguageKey]) }
+                .map { it[ContentCountryKey] to it[ContentLanguageKey] }
                 .distinctUntilChanged()
-                .collect { (contentCountry, contentLanguage, appLanguage) ->
+                .collect { (contentCountry, contentLanguage) ->
                     val systemLocale = Locale.getDefault()
-                    val effectiveAppLocale =
-                        appLanguage
-                            ?.takeUnless { it == SYSTEM_DEFAULT }
-                            ?.let { Locale.forLanguageTag(it) }
-                            ?: systemLocale
 
                     YouTube.locale =
                         YouTubeLocale(
                             gl =
                                 contentCountry?.takeIf { it != SYSTEM_DEFAULT }
-                                    ?: effectiveAppLocale.country.takeIf { it in CountryCodeToName }
+                                    ?: systemLocale.country.takeIf { it in CountryCodeToName }
                                     ?: systemLocale.country.takeIf { it in CountryCodeToName }
                                     ?: "US",
                             hl =
                                 contentLanguage?.takeIf { it != SYSTEM_DEFAULT }
-                                    ?: effectiveAppLocale.toLanguageTag().takeIf { it in LanguageCodeToName }
-                                    ?: effectiveAppLocale.language.takeIf { it in LanguageCodeToName }
+                                    ?: systemLocale.toLanguageTag().takeIf { it in LanguageCodeToName }
+                                    ?: systemLocale.language.takeIf { it in LanguageCodeToName }
                                     ?: "en",
                         )
                 }
@@ -308,9 +305,6 @@ class App :
     private var cachedCoilCacheSize: Int? = null
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val cacheSize = cachedCoilCacheSize ?: runBlocking {
-            dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
-        }
         return ImageLoader
             .Builder(this)
             .apply {
@@ -323,18 +317,20 @@ class App :
                         .maxSizePercent(context, 0.15)
                         .build()
                 }
-                if (cacheSize == 0) {
-                    diskCachePolicy(CachePolicy.DISABLED)
-                } else {
-                    diskCache(
+                // Lazy: Coil first opens the disk cache on its fetch thread, so this read stays off Main.
+                diskCache {
+                    val cacheSize = cachedCoilCacheSize ?: runBlocking {
+                        dataStore.data.map { it[MaxImageCacheSizeKey] ?: 512 }.first()
+                    }
+                    if (cacheSize == 0) {
+                        null
+                    } else {
                         DiskCache
                             .Builder()
                             .directory(cacheDir.resolve("coil"))
                             .maxSizeBytes(cacheSize * 1024 * 1024L)
-                            .build(),
-                    )
-                    // Allow reading from disk cache as fallback when network is unavailable
-                    networkCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                    }
                 }
             }.build()
     }

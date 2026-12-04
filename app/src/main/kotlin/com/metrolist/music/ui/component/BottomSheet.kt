@@ -20,7 +20,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -70,8 +70,13 @@ fun BottomSheet(
     contentModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    
+    val collapsedShape = remember { RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) }
+    val expandedShape =
+        remember(expandedCornerRadius) {
+            if (expandedCornerRadius == 0.dp) RectangleShape
+            else RoundedCornerShape(topStart = expandedCornerRadius, topEnd = expandedCornerRadius)
+        }
+
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -91,6 +96,9 @@ fun BottomSheet(
                     .toPx()
                     .coerceAtLeast(0f)
                 translationY = y
+                val expanded = state.isExpanded
+                shape = if (!expanded) collapsedShape else expandedShape
+                clip = !expanded || expandedCornerRadius > 0.dp
             }
             .pointerInput(state, isExpandable) {
                 if (!isExpandable) return@pointerInput
@@ -115,11 +123,6 @@ fun BottomSheet(
                     }
                 )
             }
-            .graphicsLayer {
-                val cornerRadius = if (!state.isExpanded) 16.dp.toPx() else expandedCornerRadius.toPx()
-                shape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-                clip = true
-            }
     ) {
         if (!state.isCollapsed && !state.isDismissed) {
             PredictiveBackHandler { progress ->
@@ -140,7 +143,7 @@ fun BottomSheet(
 
         // main content
         if (!state.isCollapsed) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

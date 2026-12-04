@@ -22,8 +22,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.metrolist.music.utils.ArcHttp
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
@@ -31,13 +31,14 @@ import java.util.concurrent.TimeUnit
 private val translationJson = Json { ignoreUnknownKeys = true }
 
 object OpenRouterService {
-    private val client =
-        OkHttpClient
-            .Builder()
+    private val client by lazy {
+        ArcHttp
+            .newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     suspend fun translate(

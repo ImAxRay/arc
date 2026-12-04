@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -41,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -84,8 +84,8 @@ private const val MODULE_ITEMS = 30
 @Composable
 fun NewReleasesModule(navController: NavController) {
     val viewModel: ReleaseRadarViewModel = hiltViewModel()
-    val albums by viewModel.releases.collectAsState()
-    val loaded by viewModel.loaded.collectAsState()
+    val albums by viewModel.releases.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     if (!loaded) {
         ModuleSkeleton(stringResource(R.string.release_radar))
         return
@@ -109,8 +109,8 @@ fun NewReleasesModule(navController: NavController) {
 @Composable
 fun ReleaseRadarScreen(navController: NavController) {
     val viewModel: ReleaseRadarViewModel = hiltViewModel()
-    val albums by viewModel.releases.collectAsState()
-    val loaded by viewModel.loaded.collectAsState()
+    val albums by viewModel.releases.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val gridItemSize by rememberEnumPreference(GridItemsSizeKey, GridItemSize.BIG)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GridThumbnailHeight + if (gridItemSize == GridItemSize.BIG) 24.dp else (-24).dp),
@@ -133,7 +133,7 @@ fun ReleaseRadarScreen(navController: NavController) {
 
 @Composable
 private fun ReleaseRadarTile(album: AlbumItem, viewModel: ReleaseRadarViewModel, navController: NavController, fillMaxWidth: Boolean) {
-    val trackCounts by viewModel.trackCounts.collectAsState()
+    val trackCounts by viewModel.trackCounts.collectAsStateWithLifecycle()
     val playerConnection = LocalPlayerConnection.current
     val menuState = LocalMenuState.current
     val scope = rememberCoroutineScope()

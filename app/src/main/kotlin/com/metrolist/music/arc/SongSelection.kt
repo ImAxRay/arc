@@ -1,5 +1,6 @@
 package com.metrolist.music.arc
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.RowScope
@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -176,7 +177,7 @@ fun SongSelectionBar(
     val database = LocalDatabase.current
     val syncUtils = LocalSyncUtils.current
     val scope = rememberCoroutineScope()
-    val nowPlaying by (playerConnection?.mediaMetadata ?: remember { MutableStateFlow(null) }).collectAsState()
+    val nowPlaying by (playerConnection?.mediaMetadata ?: remember { MutableStateFlow(null) }).collectAsStateWithLifecycle()
     // Over the mini player it tucks under its top edge, so the two read as one piece.
     val attached = nowPlaying != null
     val tuck = if (attached) 24.dp else 0.dp
@@ -192,12 +193,13 @@ fun SongSelectionBar(
         Column(
             modifier =
                 Modifier
+                    .widthIn(max = 600.dp)
                     .fillMaxWidth()
                     .padding(horizontal = if (attached) 24.dp else 12.dp, vertical = if (attached) 0.dp else 8.dp)
                     .clip(shape)
                     .background(colors.surfaceContainer)
                     .border(1.dp, colors.outline.copy(alpha = 0.3f), shape)
-                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp + tuck),
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp + tuck),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = selection::clear, modifier = Modifier.tapBounce()) {
@@ -296,7 +298,11 @@ private suspend fun likeAll(database: MusicDatabase, syncUtils: SyncUtils, songs
     database.transaction {
         known.forEach { (meta, song) ->
             when {
-                song == null -> insert(meta, SongEntity::toggleLike)
+                song == null -> {
+                    val inserted = meta.toSongEntity().toggleLike(syncToYouTube = false)
+                    insert(meta) { it.toggleLike(syncToYouTube = false) }
+                    syncUtils.likeSong(inserted)
+                }
                 song.song.liked == allLiked -> {
                     val updated = song.song.toggleLike()
                     update(updated)

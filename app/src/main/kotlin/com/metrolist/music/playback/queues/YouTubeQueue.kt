@@ -24,6 +24,7 @@ class YouTubeQueue(
     private var continuation: String? = null
     private var retryCount = 0
     private val maxRetries = 3
+    private var keepClips = false
 
     private class EmptyRadioQueueException : IllegalStateException()
 
@@ -62,7 +63,11 @@ class YouTubeQueue(
                     }
 
                     val selected = items.getOrNull(nextResult.currentIndex ?: 0)
-                    if (songsOnly()) items = items.filter { it === selected || !it.isClip() }
+                    if (songsOnly()) {
+                        val songs = items.filter { it === selected || !it.isClip() }
+                        // A radio seeded from a music video is almost all videos: dropping them would leave one song.
+                        if (songs.size >= minOf(MIN_SONGS, items.size)) items = songs else keepClips = true
+                    }
                     endpoint = nextResult.endpoint
                     continuation = nextResult.continuation
                     retryCount = 0
@@ -109,7 +114,7 @@ class YouTubeQueue(
                     continuation = nextResult.continuation
                     retryCount = 0
                     return@withContext nextResult.items
-                        .filter { !songsOnly() || !it.isClip() }
+                        .filter { keepClips || !songsOnly() || !it.isClip() }
                         .map { it.toMediaItem() }
                 } catch (e: Exception) {
                     lastException = e
@@ -124,6 +129,8 @@ class YouTubeQueue(
     }
 
     companion object {
+        private const val MIN_SONGS = 5
+
         /**
          * Creates a radio queue based on a song.
          * Explicitly requests the RDAMVM playlist to trigger automotive/radio mixing.

@@ -33,6 +33,10 @@ plugins {
     alias(libs.plugins.protobuf)
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose_compiler_config.conf"))
+}
+
 android {
     namespace = "com.metrolist.music"
     compileSdk = 37
@@ -41,8 +45,8 @@ android {
         applicationId = applicationIdOverride ?: baseApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 908
-        versionName = "0.9.5"
+        versionCode = 909
+        versionName = "0.9.6"
         val baseVersionName = requireNotNull(versionName)
         buildConfigField("String", "BASE_VERSION_NAME", "\"$baseVersionName\"")
         buildCommit?.let { versionName = "$baseVersionName+$it" }
@@ -188,8 +192,9 @@ android {
         checkReleaseBuilds = false
     }
 
+    // English only: also drops the libraries' translations from the APK
     androidResources {
-        generateLocaleConfig = true
+        localeFilters += listOf("en")
     }
 
     packaging {
@@ -310,6 +315,7 @@ dependencies {
     ksp(libs.hilt.compiler)
 
     implementation(project(":innertube"))
+    implementation(project(":core"))
 
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

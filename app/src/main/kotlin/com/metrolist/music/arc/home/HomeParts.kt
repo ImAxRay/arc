@@ -166,7 +166,7 @@ fun HomeSongRows(env: HomeEnv, songs: List<Song>, rows: Int) {
 /** One library song as a row, read from the database so likes and downloads stay current. */
 @Composable
 fun HomeSongRow(env: HomeEnv, song: Song, modifier: Modifier = Modifier) {
-    val live by env.database.song(song.id).collectAsStateWithLifecycle(initialValue = song)
+    val live by remember(env.database, song.id) { env.database.song(song.id) }.collectAsStateWithLifecycle(initialValue = song)
     val shown = live ?: song
     SongListItem(
         song = shown,

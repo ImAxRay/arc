@@ -107,6 +107,7 @@ import com.metrolist.music.playback.queues.ListQueue
 import com.metrolist.music.playback.queues.YouTubeQueue
 import com.metrolist.music.ui.component.ChipsRow
 import com.metrolist.music.ui.component.EmptyPlaceholder
+import com.metrolist.music.ui.component.LoadErrorCard
 import com.metrolist.music.ui.component.HideOnScrollFAB
 import com.metrolist.music.ui.component.LocalMenuState
 import com.metrolist.music.ui.component.NavigationTitle
@@ -546,10 +547,16 @@ fun OnlineSearchResult(
                         )
 
                         if (itemsPage?.continuation != null) {
-                            item(key = "loading") {
-                                ShimmerHost {
-                                    repeat(3) {
-                                        ListItemPlaceHolder()
+                            if (viewModel.loadMoreFailed) {
+                                item(key = "load_more_error") {
+                                    LoadErrorCard(onRetry = viewModel::loadMore)
+                                }
+                            } else {
+                                item(key = "loading") {
+                                    ShimmerHost {
+                                        repeat(3) {
+                                            ListItemPlaceHolder()
+                                        }
                                     }
                                 }
                             }
@@ -567,9 +574,13 @@ fun OnlineSearchResult(
 
                     if (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null) {
                         item {
-                            ShimmerHost {
-                                repeat(8) {
-                                    ListItemPlaceHolder()
+                            if (viewModel.loadFailed) {
+                                LoadErrorCard(onRetry = viewModel::retry)
+                            } else {
+                                ShimmerHost {
+                                    repeat(8) {
+                                        ListItemPlaceHolder()
+                                    }
                                 }
                             }
                         }

@@ -96,7 +96,11 @@ data class ArtistItemsPage(
                 // Video
                 renderer.isSong -> {
                     val title = renderer.title.runs?.firstOrNull()?.text ?: return null
-                    val videoId = renderer.navigationEndpoint.watchEndpoint?.videoId ?: return null
+                    val watchEndpoint =
+                        renderer.navigationEndpoint.watchEndpoint
+                            ?: renderer.thumbnailOverlay?.musicItemThumbnailOverlayRenderer
+                                ?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint
+                    val videoId = watchEndpoint?.videoId ?: return null
                     val artists = PageHelper.extractArtists(renderer.subtitle?.runs)
 
                     SongItem(
@@ -107,7 +111,7 @@ data class ArtistItemsPage(
                         duration = null,
                         musicVideoType = renderer.musicVideoType,
                         thumbnail = renderer.thumbnailRenderer.getThumbnailUrl() ?: return null,
-                        endpoint = renderer.navigationEndpoint.watchEndpoint
+                        endpoint = watchEndpoint
                     )
                 }
                 renderer.isPlaylist -> PlaylistItem(
@@ -119,13 +123,13 @@ data class ArtistItemsPage(
                     playEndpoint = renderer.thumbnailOverlay
                         ?.musicItemThumbnailOverlayRenderer?.content
                         ?.musicPlayButtonRenderer?.playNavigationEndpoint
-                        ?.watchPlaylistEndpoint ?: return null,
+                        ?.watchPlaylistEndpoint,
                     shuffleEndpoint = renderer.menu?.menuRenderer?.items?.find {
                         it.menuNavigationItemRenderer?.icon?.iconType == "MUSIC_SHUFFLE"
-                    }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint ?: return null,
-                    radioEndpoint = renderer.menu.menuRenderer.items.find {
+                    }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint,
+                    radioEndpoint = renderer.menu?.menuRenderer?.items?.find {
                         it.menuNavigationItemRenderer?.icon?.iconType == "MIX"
-                    }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint ?: return null
+                    }?.menuNavigationItemRenderer?.navigationEndpoint?.watchPlaylistEndpoint
                 )
                 else -> null
             }

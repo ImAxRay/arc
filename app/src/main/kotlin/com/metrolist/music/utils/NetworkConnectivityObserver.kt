@@ -24,6 +24,9 @@ class NetworkConnectivityObserver(context: Context) {
     private val _networkStatus = MutableStateFlow(isCurrentlyConnected())
     val networkStatus = _networkStatus.asStateFlow()
 
+    @Volatile
+    private var isRegistered = false
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _networkStatus.value = isCurrentlyConnected()
@@ -46,6 +49,7 @@ class NetworkConnectivityObserver(context: Context) {
         
         try {
             connectivityManager.registerNetworkCallback(request, networkCallback)
+            isRegistered = true
         } catch (e: Exception) {
             // Fallback: assume connected if registration fails
             _networkStatus.value = true
@@ -53,7 +57,12 @@ class NetworkConnectivityObserver(context: Context) {
     }
 
     fun unregister() {
-        connectivityManager.unregisterNetworkCallback(networkCallback)
+        if (!isRegistered) return
+        isRegistered = false
+        try {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
     }
     
     /**

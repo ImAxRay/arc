@@ -42,6 +42,10 @@ import com.metrolist.music.arc.ArcSettingsSearch
 import com.metrolist.music.arc.RecentSettings
 import com.metrolist.music.utils.Updater
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +55,7 @@ fun SettingsScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isAndroid12OrLater = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val hasAndroidAuto = remember {
         try {
@@ -302,6 +307,25 @@ fun SettingsScreen(
                         icon = painterResource(R.drawable.newspaper),
                         title = { Text(stringResource(R.string.changelog)) },
                         onClick = { showChangelog.value = true }
+                    )
+                )
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.replay),
+                        title = { Text(stringResource(R.string.arc_new_replay)) },
+                        description = { Text(stringResource(R.string.arc_new_replay_desc)) },
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                val replayed = com.metrolist.music.arc.NewSongs.replayLast(context)
+                                withContext(Dispatchers.Main) {
+                                    if (replayed) {
+                                        navController.backToMain()
+                                    } else {
+                                        Toast.makeText(context, R.string.arc_new_replay_empty, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
                     )
                 )
                 if (BuildConfig.UPDATER_AVAILABLE && latestVersionName != BuildConfig.BASE_VERSION_NAME) {

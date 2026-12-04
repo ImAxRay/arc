@@ -35,16 +35,22 @@ import com.metrolist.music.models.toMediaMetadata
 import com.metrolist.music.playback.MusicService.MusicBinder
 import com.metrolist.music.playback.queues.Queue
 import com.metrolist.music.utils.dataStore
-import com.metrolist.music.utils.get
 import com.metrolist.music.utils.reportException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.LocalTime
@@ -63,6 +69,7 @@ class PlayerConnection(
     }
 
     val service = binder.service
+    private val connectionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private val playerReadinessFlow = service.isPlayerReady
 
     private fun getPlayerSafe(): ExoPlayer {
@@ -125,16 +132,16 @@ class PlayerConnection(
         playbackState = MutableStateFlow(initialState.first)
         playWhenReady = MutableStateFlow(initialState.second)
         isPlaying =
-            combine(playbackState, playWhenReady) { state, ready ->
-                ready && state != STATE_ENDED
+            combine(playbackState, playWhenReady, service.abLoops.isReverseLoopPlaying) { state, ready, revPlaying ->
+                (ready && state != STATE_ENDED) || revPlaying
             }.stateIn(
-                scope,
+                connectionScope,
                 SharingStarted.Lazily,
                 initialState.third,
             )
 
         // Track service readiness changes in background.
-        scope.launch {
+        connectionScope.launch {
             playerReadinessFlow.collect { ready ->
                 isPlayerInitialized.value = ready
                 if (ready) {
@@ -154,7 +161,7 @@ class PlayerConnection(
         ) { localPlaying, isCasting, castPlaying ->
             if (isCasting) castPlaying else localPlaying
         }.stateIn(
-            scope,
+            connectionScope,
             SharingStarted.Lazily,
             initialState.third,
         )
@@ -167,15 +174,15 @@ class PlayerConnection(
     val currentSong =
         mediaMetadata.flatMapLatest {
             database.song(it?.id)
-        }.stateIn(scope, SharingStarted.Lazily, null)
+        }.stateIn(connectionScope, SharingStarted.Lazily, null)
     val currentLyrics =
         mediaMetadata.flatMapLatest { mediaMetadata ->
             database.lyrics(mediaMetadata?.id)
-        }.stateIn(scope, SharingStarted.Lazily, null)
+        }.stateIn(connectionScope, SharingStarted.Lazily, null)
     val currentFormat =
         mediaMetadata.flatMapLatest { mediaMetadata ->
             database.format(mediaMetadata?.id)
-        }.stateIn(scope, SharingStarted.Lazily, null)
+        }.stateIn(connectionScope, SharingStarted.Lazily, null)
 
     val queueTitle = MutableStateFlow<String?>(null)
     val queueWindows = MutableStateFlow<List<Timeline.Window>>(emptyList())
@@ -207,7 +214,7 @@ class PlayerConnection(
     private var attachedPlayer: Player? = null
 
     init {
-        scope.launch {
+        connectionScope.launch {
             service.playerFlow.collect { newPlayer ->
                 if (newPlayer != null && newPlayer != attachedPlayer) {
                     updateAttachedPlayer(newPlayer)
@@ -341,12 +348,29 @@ class PlayerConnection(
         }
     }
 
+    val abLoop = service.abLoops.abLoop
+    val reverseLoopPositionMs = service.abLoops.reverseLoopPositionMs
+
+    fun setLoopA(positionMs: Long, snap: Boolean = true) = service.abLoops.setLoopA(positionMs, snap)
+
+    fun setLoopB(positionMs: Long, snap: Boolean = true, auditionSeam: Boolean = true) = service.abLoops.setLoopB(positionMs, snap, auditionSeam)
+
+    fun setLoopSection(pointAMs: Long, pointBMs: Long, snap: Boolean = false, auditionSeam: Boolean = true) =
+        service.abLoops.setLoopSection(pointAMs, pointBMs, snap, auditionSeam)
+
+    fun nudgeLoopDot(dot: com.metrolist.music.arc.LoopDot, deltaMs: Long) = service.abLoops.nudgeLoopDot(dot, deltaMs)
+
+    fun toggleLoopBeatSnap() = service.abLoops.toggleLoopBeatSnap()
+
+    fun clearAbLoop(resumePlayer: Boolean = true) = service.abLoops.clearAbLoop(resumePlayer)
+
     /**
      * Toggle play/pause - handles Cast when active
      */
     fun togglePlayPause() {
         if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) return
         try {
+            if (service.abLoops.toggleReverseLoopPlayPause()) return
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
                 if (castHandler.castIsPlaying.value) {
@@ -354,6 +378,8 @@ class PlayerConnection(
                 } else {
                     castHandler.play()
                 }
+            } else if (player.playerError != null) {
+                service.recoverFromErrorAndPlay(autoPlay = true)
             } else {
                 player.togglePlayPause()
             }
@@ -370,6 +396,8 @@ class PlayerConnection(
             val castHandler = service.castConnectionHandler
             if (castHandler?.isCasting?.value == true) {
                 castHandler.play()
+            } else if (player.playerError != null) {
+                service.recoverFromErrorAndPlay(autoPlay = true)
             } else {
                 if (player.playbackState == Player.STATE_IDLE) {
                     player.prepare()
@@ -481,115 +509,105 @@ class PlayerConnection(
             }.toMap()
     }
 
-    private fun checkAndStartAutomaticSleepTimer(): Boolean {
-        return try {
-            val sleepTimerEnabled = service.applicationContext.dataStore.get(SleepTimerEnabledKey) ?: false
-            Timber.tag(TAG).d("✓ Sleep Timer Check: enabled=$sleepTimerEnabled")
+    private var sleepTimerCheckJob: Job? = null
 
-            if (!sleepTimerEnabled) {
-                Timber.tag(TAG).d("✗ Sleep Timer disabled - skipping")
-                return false
-            }
-
-            if (service.sleepTimer?.isActive == true) {
-                Timber.tag(TAG).d("✗ Sleep Timer already active - skipping")
-                return false
-            }
-
-            val sleepTimerRepeat = service.applicationContext.dataStore.get(SleepTimerRepeatKey) ?: "daily"
-            val sleepTimerStartTime = service.applicationContext.dataStore.get(SleepTimerStartTimeKey) ?: "09:00"
-            val sleepTimerEndTime = service.applicationContext.dataStore.get(SleepTimerEndTimeKey) ?: "23:00"
-            val sleepTimerDefaultMinutes = (service.applicationContext.dataStore.get(SleepTimerDefaultKey) ?: 30f).roundToInt()
-            val sleepTimerCustomDaysStr = service.applicationContext.dataStore.get(SleepTimerCustomDaysKey) ?: "0,1,2,3,4"
-            val sleepTimerDayTimesStr = service.applicationContext.dataStore.get(SleepTimerDayTimesKey) ?: ""
-
-            Timber
-                .tag(
-                    TAG,
-                ).d(
-                    "Sleep Timer Config: repeat=$sleepTimerRepeat start=$sleepTimerStartTime end=$sleepTimerEndTime default=$sleepTimerDefaultMinutes custom=$sleepTimerCustomDaysStr",
-                )
-
-            val currentTime = LocalTime.now()
-            val today = LocalDate.now()
-            val dayOfWeek = today.dayOfWeek.value % 7
-            val adjustedDayOfWeek = if (dayOfWeek == 0) 6 else dayOfWeek - 1
-
-            Timber.tag(TAG).d("Current: time=$currentTime dayOfWeek=$adjustedDayOfWeek")
-
-            val isDayAllowed =
-                when (sleepTimerRepeat) {
-                    "daily" -> {
-                        true
-                    }
-
-                    "weekdays" -> {
-                        adjustedDayOfWeek in 0..4
-                    }
-
-                    "weekends" -> {
-                        adjustedDayOfWeek in 5..6
-                    }
-
-                    "weekdays_weekends" -> {
-                        true
-                    }
-
-                    // both groups active; per-day time handles the distinction
-                    "custom" -> {
-                        val customDays = sleepTimerCustomDaysStr.split(",").mapNotNull { it.trim().toIntOrNull() }
-                        Timber.tag(TAG).d("Custom days: $customDays, adjustedDayOfWeek=$adjustedDayOfWeek")
-                        adjustedDayOfWeek in customDays
-                    }
-
-                    else -> {
-                        false
-                    }
-                }
-
-            if (!isDayAllowed) {
-                Timber.tag(TAG).d("✗ Day not allowed for Sleep Timer")
-                return false
-            }
-
-// "daily" uses the single global time window.
-// All other modes store per-day times in the dayTimes map so that
-// e.g. weekdays and weekends can have different windows.
-            val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-            val usesDayTimesMap = sleepTimerRepeat != "daily"
-            val (startStr, endStr) =
-                if (usesDayTimesMap) {
-                    parseDayTimes(sleepTimerDayTimesStr)[adjustedDayOfWeek]
-                        ?: (sleepTimerStartTime to sleepTimerEndTime)
-                } else {
-                    sleepTimerStartTime to sleepTimerEndTime
-                }
-
-            val startTime = LocalTime.parse(startStr, timeFormatter)
-            val endTime = LocalTime.parse(endStr, timeFormatter)
-
-            // Support overnight ranges (e.g. 22:00–06:00) in addition to normal ranges
-            val isTimeInRange =
-                if (endTime.isAfter(startTime)) {
-                    currentTime.isAfter(startTime) && currentTime.isBefore(endTime)
-                } else {
-                    currentTime.isAfter(startTime) || currentTime.isBefore(endTime)
-                }
-
-            Timber.tag(TAG).d("Time check: $currentTime between $startStr-$endStr? $isTimeInRange")
-
-            if (isTimeInRange) {
-                Timber.tag(TAG).i("AUTO SLEEP TIMER STARTED: $sleepTimerDefaultMinutes minutes")
-                service.sleepTimer?.start(sleepTimerDefaultMinutes)
-                return true
-            }
-
-            Timber.tag(TAG).d("✗ Time not in range")
-            return false
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Sleep Timer error")
-            return false
+    private fun checkAndStartAutomaticSleepTimer() {
+        if (service.sleepTimer?.isActive == true) {
+            Timber.tag(TAG).d("Sleep Timer already active - skipping")
+            return
         }
+        sleepTimerCheckJob?.cancel()
+        sleepTimerCheckJob =
+            connectionScope.launch(Dispatchers.IO) {
+                try {
+                    val prefs = service.applicationContext.dataStore.data.first()
+                    val sleepTimerEnabled = prefs[SleepTimerEnabledKey] ?: false
+                    Timber.tag(TAG).d("Sleep Timer Check: enabled=$sleepTimerEnabled")
+
+                    if (!sleepTimerEnabled) {
+                        Timber.tag(TAG).d("Sleep Timer disabled - skipping")
+                        return@launch
+                    }
+
+                    val sleepTimerRepeat = prefs[SleepTimerRepeatKey] ?: "daily"
+                    val sleepTimerStartTime = prefs[SleepTimerStartTimeKey] ?: "09:00"
+                    val sleepTimerEndTime = prefs[SleepTimerEndTimeKey] ?: "23:00"
+                    val sleepTimerDefaultMinutes = (prefs[SleepTimerDefaultKey] ?: 30f).roundToInt()
+                    val sleepTimerCustomDaysStr = prefs[SleepTimerCustomDaysKey] ?: "0,1,2,3,4"
+                    val sleepTimerDayTimesStr = prefs[SleepTimerDayTimesKey] ?: ""
+
+                    Timber
+                        .tag(
+                            TAG,
+                        ).d(
+                            "Sleep Timer Config: repeat=$sleepTimerRepeat start=$sleepTimerStartTime end=$sleepTimerEndTime default=$sleepTimerDefaultMinutes custom=$sleepTimerCustomDaysStr",
+                        )
+
+                    val currentTime = LocalTime.now()
+                    val today = LocalDate.now()
+                    val dayOfWeek = today.dayOfWeek.value % 7
+                    val adjustedDayOfWeek = if (dayOfWeek == 0) 6 else dayOfWeek - 1
+
+                    Timber.tag(TAG).d("Current: time=$currentTime dayOfWeek=$adjustedDayOfWeek")
+
+                    val isDayAllowed =
+                        when (sleepTimerRepeat) {
+                            "daily" -> true
+                            "weekdays" -> adjustedDayOfWeek in 0..4
+                            "weekends" -> adjustedDayOfWeek in 5..6
+                            "weekdays_weekends" -> true
+                            "custom" -> {
+                                val customDays = sleepTimerCustomDaysStr.split(",").mapNotNull { it.trim().toIntOrNull() }
+                                Timber.tag(TAG).d("Custom days: $customDays, adjustedDayOfWeek=$adjustedDayOfWeek")
+                                adjustedDayOfWeek in customDays
+                            }
+                            else -> false
+                        }
+
+                    if (!isDayAllowed) {
+                        Timber.tag(TAG).d("Day not allowed for Sleep Timer")
+                        return@launch
+                    }
+
+                    val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+                    val usesDayTimesMap = sleepTimerRepeat != "daily"
+                    val (startStr, endStr) =
+                        if (usesDayTimesMap) {
+                            parseDayTimes(sleepTimerDayTimesStr)[adjustedDayOfWeek]
+                                ?: (sleepTimerStartTime to sleepTimerEndTime)
+                        } else {
+                            sleepTimerStartTime to sleepTimerEndTime
+                        }
+
+                    val startTime = LocalTime.parse(startStr, timeFormatter)
+                    val endTime = LocalTime.parse(endStr, timeFormatter)
+
+                    // Support overnight ranges (e.g. 22:00–06:00) in addition to normal ranges
+                    val isTimeInRange =
+                        if (endTime.isAfter(startTime)) {
+                            currentTime.isAfter(startTime) && currentTime.isBefore(endTime)
+                        } else {
+                            currentTime.isAfter(startTime) || currentTime.isBefore(endTime)
+                        }
+
+                    Timber.tag(TAG).d("Time check: $currentTime between $startStr-$endStr? $isTimeInRange")
+
+                    if (isTimeInRange) {
+                        withContext(Dispatchers.Main) {
+                            if (playWhenReady.value && service.sleepTimer?.isActive != true) {
+                                Timber.tag(TAG).i("AUTO SLEEP TIMER STARTED: $sleepTimerDefaultMinutes minutes")
+                                service.sleepTimer?.start(sleepTimerDefaultMinutes)
+                            }
+                        }
+                    } else {
+                        Timber.tag(TAG).d("Time not in range")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Sleep Timer error")
+                }
+            }
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -669,6 +687,7 @@ class PlayerConnection(
 
     fun dispose() {
         try {
+            connectionScope.cancel()
             attachedPlayer?.removeListener(this)
             attachedPlayer = null
             Timber.tag(TAG).d("PlayerConnection disposed successfully")

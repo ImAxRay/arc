@@ -23,5 +23,13 @@ class NetworkConnectivityObserverTest {
 
             assertEquals(firstCollector.await(), secondCollector.await())
         }
+        observer.unregister()
+    }
+
+    @Test
+    fun unregisterIsIdempotent() {
+        val observer = NetworkConnectivityObserver(ApplicationProvider.getApplicationContext<Context>())
+        observer.unregister()
+        observer.unregister()
     }
 }

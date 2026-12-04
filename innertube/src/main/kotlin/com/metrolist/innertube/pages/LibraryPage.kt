@@ -215,7 +215,7 @@ data class LibraryPage(
                                     }
                                 }.orEmpty()
                         } else {
-                            PageHelper.extractArtists(artistRuns)
+                            PageHelper.extractArtistsOrPlain(artistRuns?.splitBySeparator())
                         }
 
                     SongItem(

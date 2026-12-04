@@ -6,4 +6,5 @@
     <color name="arc_widget_ink">#1B1416</color>
     <color name="arc_widget_ink_soft">#A61B1416</color>
     <color name="arc_widget_track">#401B1416</color>
+    <color name="arc_widget_arm">#EFE6D6</color>
 </resources>

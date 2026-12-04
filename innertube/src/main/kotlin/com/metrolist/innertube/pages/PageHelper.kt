@@ -7,6 +7,7 @@ import com.metrolist.innertube.models.BrowseEndpoint.BrowseEndpointContextSuppor
 import com.metrolist.innertube.models.Menu
 import com.metrolist.innertube.models.MusicResponsiveListItemRenderer.FlexColumn
 import com.metrolist.innertube.models.Run
+import com.metrolist.innertube.models.oddElements
 import com.metrolist.innertube.utils.parseTime
 
 object PageHelper {
@@ -159,6 +160,59 @@ object PageHelper {
             }
         }
 
+    /**
+     * Plain-text artist names from a single `splitBySeparator()` section when YouTube Music gives
+     * no artist channel link (e.g. `yarikleannn`). Skips linked non-artists, durations, years, and play/view counts.
+     */
+    fun extractPlainArtists(section: List<Run>?): List<Artist> =
+        section
+            ?.takeIf { runs -> runs.all { it.navigationEndpoint == null } }
+            ?.oddElements()
+            ?.mapNotNull { run ->
+                val name = run.text.trim()
+                if (name.isEmpty() || name.isMetadataToken()) null else Artist(name, null)
+            }.orEmpty()
+
+    /**
+     * Linked artists from [sections], falling back to plain-text artists from the artist slot
+     * (`sections[1]` when a type label like "Song"/"Album" leads, otherwise `sections[0]`).
+     */
+    fun extractArtistsOrPlain(
+        sections: List<List<Run>>?,
+        hasTypePrefix: Boolean = false,
+    ): List<Artist> {
+        if (sections.isNullOrEmpty()) return emptyList()
+        return extractArtists(sections.flatten()).ifEmpty {
+            val slot = if (hasTypePrefix) sections.getOrNull(1) else sections.firstOrNull()
+            extractPlainArtists(slot)
+        }
+    }
+
+    /**
+     * Song artist extractor for surfaces that may or may not prefix the subtitle with a localized
+     * type label (`["Song", " • ", "artist", ...]` in unfiltered search vs `["artist", " • ", album, " • ", "1:47"]` in filtered).
+     * Does not treat localized metadata-only rows like `["canción", " • ", "14 m reproducciones"]` as artists.
+     */
+    fun extractSongArtistsOrPlain(sections: List<List<Run>>?): List<Artist> {
+        if (sections.isNullOrEmpty()) return emptyList()
+        return extractArtists(sections.flatten()).ifEmpty {
+            if (sections.size == 1) {
+                extractPlainArtists(sections[0])
+            } else {
+                val second = sections[1]
+                val secondIsAlbum = second.any { run ->
+                    val ep = run.navigationEndpoint?.browseEndpoint ?: return@any false
+                    ep.isAlbumEndpoint || ep.browseId.startsWith("MPREb_")
+                }
+                if (secondIsAlbum) {
+                    extractPlainArtists(sections[0])
+                } else {
+                    extractPlainArtists(second)
+                }
+            }
+        }
+    }
+
     fun extractDuration(runs: List<Run>?): Int? =
         runs.orEmpty().firstNotNullOfOrNull { run ->
             run.text
@@ -168,4 +222,9 @@ object PageHelper {
         }
 
     private fun String.isDurationText(): Boolean = matches(Regex("""\d{1,2}[:.,]\d{2}(?:[:.,]\d{2})?"""))
+
+    private fun String.isMetadataToken(): Boolean =
+        isDurationText() ||
+            matches(Regex("""\d{4}""")) ||
+            (first().isDigit() && any(Char::isLetter))
 }

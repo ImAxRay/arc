@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -171,25 +172,23 @@ fun RecessedCover(eye: TiltEye?, modifier: Modifier = Modifier, seed: Any? = nul
                 if (wallX > 0.5f) {
                     val a = WALL_ALPHA * abs(s.x) / max
                     val fromLeft = s.x > 0
-                    drawRect(
-                        Brush.horizontalGradient(
-                            wallStops(a),
-                            startX = if (fromLeft) 0f else size.width,
-                            endX = if (fromLeft) wallX else size.width - wallX,
-                        ),
-                    )
+                    withTransform({
+                        if (!fromLeft) translate(left = size.width)
+                        scale(scaleX = if (fromLeft) wallX else -wallX, scaleY = 1f, pivot = Offset.Zero)
+                    }) {
+                        drawRect(WALL_H_BRUSH, size = Size(1f, size.height), alpha = a)
+                    }
                 }
                 val wallY = abs(s.y) * WALL_WIDTH
                 if (wallY > 0.5f) {
                     val a = WALL_ALPHA * abs(s.y) / max
                     val fromTop = s.y > 0
-                    drawRect(
-                        Brush.verticalGradient(
-                            wallStops(a),
-                            startY = if (fromTop) 0f else size.height,
-                            endY = if (fromTop) wallY else size.height - wallY,
-                        ),
-                    )
+                    withTransform({
+                        if (!fromTop) translate(top = size.height)
+                        scale(scaleX = 1f, scaleY = if (fromTop) wallY else -wallY, pivot = Offset.Zero)
+                    }) {
+                        drawRect(WALL_V_BRUSH, size = Size(size.width, 1f), alpha = a)
+                    }
                 }
             },
     ) {
@@ -222,9 +221,10 @@ private class TileFeel(val depthX: Float, val depthY: Float, val lag: Float) {
     }
 }
 
-// an inner wall that fades out softly instead of ending on a straight edge
-private fun wallStops(alpha: Float) =
-    listOf(Color.Black.copy(alpha = alpha), Color.Black.copy(alpha = alpha * 0.4f), Color.Black.copy(alpha = alpha * 0.1f), Color.Transparent)
+// an inner wall that fades out softly instead of ending on a straight edge; scaled at draw time so tilting allocates nothing
+private val WALL_UNIT_STOPS = listOf(Color.Black, Color.Black.copy(alpha = 0.4f), Color.Black.copy(alpha = 0.1f), Color.Transparent)
+private val WALL_H_BRUSH = Brush.horizontalGradient(WALL_UNIT_STOPS, startX = 0f, endX = 1f)
+private val WALL_V_BRUSH = Brush.verticalGradient(WALL_UNIT_STOPS, startY = 0f, endY = 1f)
 
 private const val SLOW_FOLLOW = 0.06f
 private const val REST_DRIFT = 0.012f

@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.metrolist.music.BuildConfig
 import com.metrolist.music.R
@@ -107,7 +107,7 @@ object NewSettings {
 fun rememberNewSettings(): Set<String> {
     val context = LocalContext.current
     LaunchedEffect(Unit) { NewSettings.load(context) }
-    val active by NewSettings.active.collectAsState()
+    val active by NewSettings.active.collectAsStateWithLifecycle()
     return active.orEmpty()
 }
 
@@ -129,7 +129,7 @@ fun NewTag(modifier: Modifier = Modifier) {
 fun NewSettingsList(navController: NavController) {
     val context = LocalContext.current
     val active = rememberNewSettings()
-    val open by NewSettings.listOpen.collectAsState()
+    val open by NewSettings.listOpen.collectAsStateWithLifecycle()
     if (!open) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(

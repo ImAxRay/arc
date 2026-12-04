@@ -67,23 +67,28 @@ private var wavesSeconds = 0.0
  * where it stands, and only this layer redraws. It stands still in battery saver or with animations turned off, and stops with Home.
  */
 @Composable
-fun HomeWaves(tint: Color, modifier: Modifier = Modifier) {
+fun HomeWaves(tint: Color, paused: Boolean = false, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val still = rememberVisualsStill() || remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val cell = with(LocalDensity.current) { CellSize.toPx().roundToInt().coerceAtLeast(1) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(size, tint, still) {
-        if (size.width == 0 || size.height == 0) return@LaunchedEffect
-        val painter = WavesPainter(size, cell, tint)
+    val painter = remember(size, cell, tint) {
+        if (size.width > 0 && size.height > 0) WavesPainter(size, cell, tint) else null
+    }
+    var frame by remember(painter) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(painter, still, paused) {
+        val active = painter ?: return@LaunchedEffect
+        if (frame == null) {
+            frame = withContext(Dispatchers.Default) { active.paint(wavesSeconds, fresh = true, settle = still) }
+        }
+        if (still || paused) return@LaunchedEffect
         var last = withFrameMillis { it }
         var tick = 0
         while (true) {
             val fresh = tick++ % TARGET_EVERY == 0
-            frame = withContext(Dispatchers.Default) { painter.paint(wavesSeconds, fresh, settle = still) }
-            if (still) break
+            frame = withContext(Dispatchers.Default) { active.paint(wavesSeconds, fresh, settle = false) }
             delay(FRAME_MS)
             // waits on the frame clock, so it stops while Arc is in the background
             val now = withFrameMillis { it }
@@ -124,6 +129,8 @@ private class WavesPainter(size: IntSize, private val cell: Int, tint: Color) {
     private val images = bitmaps.map { it.asImageBitmap() }
     private var turn = 0
     private val tint = doubleArrayOf(tint.red.toDouble(), tint.green.toDouble(), tint.blue.toDouble())
+    private val along = DoubleArray(LINES)
+    private val light = DoubleArray(3)
     private val lines = List(LINES) { k ->
         val middle = (LINES - 1) / 2.0
         val theta = (ANGLE + (k - middle) * SPREAD) * PI / 180
@@ -174,11 +181,10 @@ private class WavesPainter(size: IntSize, private val cell: Int, tint: Color) {
         // Each line travels across the whole screen and comes back in on the far side as it leaves. All of them take
         // the same time per trip, starting a third of a trip apart, so at most one is ever off screen.
         val trip = seconds * SPEED
-        val along = DoubleArray(LINES) { k ->
+        for (k in 0 until LINES) {
             val line = lines[k]
-            ((line.start + trip) % 1.0) * 2 * line.reach - line.reach
+            along[k] = ((line.start + trip) % 1.0) * 2 * line.reach - line.reach
         }
-        val light = DoubleArray(3)
         // the faintest dot needs about 3% light, which a line gives out to 1.9 widths from its middle
         val near = WIDTH * REACH + CHROMA
         // cells this far from every line can't be lit whatever the wobble, so they skip the costly part

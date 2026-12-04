@@ -49,6 +49,9 @@ import com.metrolist.music.constants.AudioQuality
 import com.metrolist.music.constants.AudioQualityKey
 import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
+import com.metrolist.music.constants.CrossfadeKeepAlbumsGaplessKey
+import com.metrolist.music.constants.ArcUsbBitPerfectKey
+import com.metrolist.music.arc.UsbDacAudio
 import com.metrolist.music.constants.AutoLoadMoreKey
 import com.metrolist.music.constants.AutoRadioQueueKey
 import com.metrolist.music.constants.AutoSkipNextOnErrorKey
@@ -121,6 +124,14 @@ fun PlayerSettings(
     val (crossfadeDuration, onCrossfadeDurationChange) = rememberPreference(
         CrossfadeDurationKey,
         defaultValue = 5f
+    )
+    val (keepAlbumsGapless, onKeepAlbumsGaplessChange) = rememberPreference(
+        CrossfadeKeepAlbumsGaplessKey,
+        defaultValue = true
+    )
+    val (usbBitPerfect, onUsbBitPerfectChange) = rememberPreference(
+        ArcUsbBitPerfectKey,
+        defaultValue = false
     )
     val (skipOfftopic, onSkipOfftopicChange) = rememberPreference(ArcSkipOfftopicKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(
@@ -405,6 +416,14 @@ fun PlayerSettings(
                         },
                         onClick = { onCrossfadeEnabledChange(!crossfadeEnabled) }
                     ),
+                    switchItem(
+                        R.drawable.album,
+                        R.string.arc_crossfade_keep_albums_gapless,
+                        R.string.arc_crossfade_keep_albums_gapless_desc,
+                        keepAlbumsGapless,
+                        onKeepAlbumsGaplessChange,
+                        enabled = crossfadeEnabled,
+                    ),
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.fast_forward),
                         title = { Text(stringResource(R.string.skip_silence)) },
@@ -428,6 +447,19 @@ fun PlayerSettings(
                         },
                         onClick = { showLoudnessLevelDialog = true }
                     ),
+                    *(if (UsbDacAudio.isSupported()) {
+                        arrayOf(
+                            switchItem(
+                                R.drawable.headphones,
+                                R.string.arc_usb_bit_perfect,
+                                R.string.arc_usb_bit_perfect_desc,
+                                usbBitPerfect,
+                                onUsbBitPerfectChange,
+                            )
+                        )
+                    } else {
+                        emptyArray()
+                    }),
                 )
             )
             Spacer(modifier = Modifier.height(27.dp))

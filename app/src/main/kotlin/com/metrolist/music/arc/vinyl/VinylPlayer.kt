@@ -24,6 +24,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,6 +67,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate as rotateModifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
@@ -121,6 +124,7 @@ import com.metrolist.music.constants.CrossfadeDurationKey
 import com.metrolist.music.constants.CrossfadeEnabledKey
 import com.metrolist.music.extensions.metadata
 import com.metrolist.music.arc.ArcMotion
+import com.metrolist.music.arc.differenceBlend
 import com.metrolist.music.arc.pressBounce
 import com.metrolist.music.models.MediaMetadata
 import com.metrolist.music.utils.makeTimeString
@@ -137,9 +141,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 
 val ArcVinylPlayerKey = booleanPreferencesKey("arcVinylPlayer")
@@ -162,12 +168,14 @@ private const val THROW_POINT = 0.2f
 private const val NEEDLE_TICKS = 50
 private const val GROOVE_TICK_DEGREES = 15f
 // After letting go, scratch audio keeps playing while the real player gets ready this far ahead.
-private const val HANDOFF_LEAD_MS = 500L
-private const val HANDOFF_START_LATENCY_MS = 60L
-private const val HANDOFF_AUDIBLE_MS = 30L
+private const val HANDOFF_LEAD_MS = 550L
+private const val HANDOFF_START_LATENCY_MS = 45L
+private const val HANDOFF_AUDIBLE_MS = 20L
 private const val HANDOFF_TIMEOUT_MS = 1_500L
 
 private class RecordLook(val surface: ImageBitmap?, val grooves: ImageBitmap?, val art: ImageBitmap?)
+
+private class VinylCoverArt(val label: ImageBitmap, val backdrop: ImageBitmap)
 
 fun AnimatedContentTransitionScope<Boolean>.vinylSwitchTransition(): ContentTransform =
     if (targetState) {
@@ -201,6 +209,7 @@ fun AnimatedVisibilityScope.VinylPlayer(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
+    onBeforeScratch: () -> Unit = {},
     lyrics: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -274,21 +283,32 @@ fun AnimatedVisibilityScope.VinylPlayer(
         val artReadyFor = remember { mutableStateOf<String?>(null) }
         val currentThumbnail by rememberUpdatedState(thumbnailUrl)
         // The old cover stays until the new one is ready, so a record never flashes an empty label.
-        val art by produceState<ImageBitmap?>(null, thumbnailUrl) {
+        val coverArt by produceState<VinylCoverArt?>(null, thumbnailUrl) {
             val url = thumbnailUrl
             if (url == null) {
                 value = null
                 return@produceState
             }
-            value =
+            val raw =
                 withContext(Dispatchers.IO) {
                     runCatching {
                         val request = ImageRequest.Builder(context).data(url).size(512).allowHardware(false).build()
-                        context.imageLoader.execute(request).image?.toBitmap()?.asImageBitmap()
+                        context.imageLoader.execute(request).image?.toBitmap()
                     }.getOrNull()
+                }
+            value =
+                raw?.let { bmp ->
+                    withContext(Dispatchers.Default) {
+                        VinylCoverArt(
+                            label = buildCircularLabel(bmp).asImageBitmap(),
+                            backdrop = buildBlurredBackdrop(bmp).asImageBitmap(),
+                        )
+                    }
                 }
             artReadyFor.value = url
         }
+        val art = coverArt?.label
+        val drawCache = remember { RecordDrawCache() }
 
         val sound = remember { VinylScrubSound() }
 
@@ -326,7 +346,9 @@ fun AnimatedVisibilityScope.VinylPlayer(
 
         val clampScrub = { value: Long -> value.coerceIn(0L, (currentDuration() - 1_000L).coerceAtLeast(0L)) }
         val moveScrub = { from: Long, degrees: Float -> clampScrub(from + (degrees / 360f * SCRUB_MS_PER_TURN).toLong()) }
+        val currentBeforeScratch by rememberUpdatedState(onBeforeScratch)
         val startScrub = {
+            currentBeforeScratch()
             val player = currentScratchPlayer
             resumeAfterScrub.value = currentPlaying
             scrubMs.value = player?.currentPosition ?: currentPosition()
@@ -370,36 +392,60 @@ fun AnimatedVisibilityScope.VinylPlayer(
                     sound.coast()
                     session.restoreSpeed()
                     session.player.pause()
-                    currentSeek(target + HANDOFF_LEAD_MS)
+                    val seekTarget = target + HANDOFF_LEAD_MS
+                    currentSeek(seekTarget)
                     val started = SystemClock.uptimeMillis()
                     while (true) {
                         delay(8L)
                         val elapsed = SystemClock.uptimeMillis() - started
                         scrubMs.value = target + elapsed
-                        val inStep = elapsed >= HANDOFF_LEAD_MS - HANDOFF_START_LATENCY_MS
-                        if ((inStep && session.player.playbackState == Player.STATE_READY) || elapsed > HANDOFF_TIMEOUT_MS) break
+                        if (session.player.playbackState == Player.STATE_READY || elapsed > HANDOFF_TIMEOUT_MS) break
                     }
+                    // Both AudioTracks share the exact same output device/Bluetooth delay, so only ExoPlayer's
+                    // ~45 ms AudioTrack priming latency separates them — do NOT subtract full Bluetooth lead here.
                     val landing = session.player.currentPosition
+                    while (true) {
+                        val elapsed = SystemClock.uptimeMillis() - started
+                        val songNow = target + elapsed
+                        scrubMs.value = songNow
+                        if (songNow >= landing - HANDOFF_START_LATENCY_MS || elapsed > HANDOFF_TIMEOUT_MS) break
+                        delay(5L)
+                    }
                     val framesAtPlay = VinylAudioBuffer.writtenFrames
                     session.player.play()
-                    // Once the player's new audio starts arriving, the scratch sound moves onto it at
-                    // the matching point in the song, so there's no run-out before the player is heard.
                     val rate = VinylAudioBuffer.sampleRate
-                    val arrived =
-                        withTimeoutOrNull(HANDOFF_TIMEOUT_MS) {
-                            while (VinylAudioBuffer.writtenFrames - framesAtPlay < rate / 20) delay(4L)
-                            true
-                        } == true
-                    if (arrived && rate > 0) {
-                        val songNow = target + (SystemClock.uptimeMillis() - started)
-                        sound.continueFrom(framesAtPlay + (songNow - landing).coerceAtLeast(0L) * rate / 1000)
-                    }
-                    // The player is still muted. Its position only moves once its sound is really
-                    // coming out, so that's when the scratch sound can stop.
+                    var switchedToLive = false
+                    // Wait until ExoPlayer's AudioTrack begins advancing audibly. Only splice scratch into the
+                    // post-seek buffer if the pre-seek coast buffer is about to run dry AND we have reached landing,
+                    // so we never teleport the scratch head forward ahead of the music.
                     withTimeoutOrNull(HANDOFF_TIMEOUT_MS) {
-                        while (session.player.currentPosition < landing + HANDOFF_AUDIBLE_MS) delay(4L)
+                        while (session.player.currentPosition < landing + HANDOFF_AUDIBLE_MS) {
+                            val songNow = target + (SystemClock.uptimeMillis() - started)
+                            scrubMs.value = songNow
+                            if (
+                                !switchedToLive &&
+                                rate > 0 &&
+                                songNow >= landing &&
+                                sound.remainingCoastMs() < 60L &&
+                                VinylAudioBuffer.writtenFrames - framesAtPlay >= rate / 25
+                            ) {
+                                val offsetMs = (songNow - landing).coerceAtLeast(0L)
+                                sound.continueFrom(framesAtPlay + offsetMs * rate / 1000L)
+                                switchedToLive = true
+                            }
+                            delay(5L)
+                        }
                     }
-                    delay(HANDOFF_START_LATENCY_MS)
+                    // Equal-power cosine crossfade over 80 ms keeps perceived loudness flat with zero click.
+                    val fullVol = session.savedVolume
+                    val fadeSteps = 8
+                    for (step in 1..fadeSteps) {
+                        val t = step / fadeSteps.toFloat()
+                        val angle = t * (PI / 2.0)
+                        session.player.volume = (fullVol * sin(angle)).toFloat()
+                        sound.setCrossfadeGain(cos(angle).toFloat())
+                        delay(10L)
+                    }
                     session.restoreVolume()
                     sound.stop()
                     scratch.value = null
@@ -625,24 +671,31 @@ fun AnimatedVisibilityScope.VinylPlayer(
             }
         }
 
-        VinylBackdrop(art, Modifier.fillMaxSize())
-        // In lyrics mode the text gets a solid color, which melts into the cover around the record.
-        val lyricsFloor = with(density) { (center.y - radius * 1.12f).toDp() }
-        val floorFade = 150.dp
-        val solid = MaterialTheme.colorScheme.surface
+        VinylBackdrop(coverArt?.backdrop, Modifier.fillMaxSize())
+        // In lyrics mode the blurred cover stays, dimmed under the text, and clears along the record's own curve.
+        val scrim = if (art != null) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface
+        val scrimFadePx = with(density) { 140.dp.toPx() }
         Box(
             modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .height(lyricsFloor + floorFade)
-                    .graphicsLayer { alpha = lyricsAmount * chromeAlpha }
-                    .background(
-                        Brush.verticalGradient(
-                            0f to solid,
-                            lyricsFloor / (lyricsFloor + floorFade) to solid,
-                            1f to Color.Transparent,
-                        ),
-                    ),
+                    .fillMaxSize()
+                    .drawBehind {
+                        val scrimAlpha = lyricsAmount * chromeAlpha
+                        if (scrimAlpha <= 0.001f) return@drawBehind
+                        val clearTo = radius * 1.04f
+                        val fadeTo = clearTo + scrimFadePx
+                        drawRect(
+                            brush =
+                                Brush.radialGradient(
+                                    0f to Color.Transparent,
+                                    clearTo / fadeTo to Color.Transparent,
+                                    1f to scrim,
+                                    center = center,
+                                    radius = fadeTo,
+                                ),
+                            alpha = scrimAlpha,
+                        )
+                    },
         )
         val textColor = if (art != null) Color.White else contentColor
 
@@ -876,6 +929,7 @@ fun AnimatedVisibilityScope.VinylPlayer(
                         look?.grooves ?: grooves,
                         if (look != null) look.art else art,
                         isPlaying || scrubMs.value != null,
+                        drawCache,
                     )
                 }
             }
@@ -923,27 +977,34 @@ fun AnimatedVisibilityScope.VinylPlayer(
                 horizontalAlignment = if (textOnRight) Alignment.End else Alignment.Start,
             ) {
                 val showLikedHeart = liked && needleSong.value == null
-                Text(
-                    text =
+                val titleText =
+                    remember(shownMetadata?.title, showLikedHeart) {
                         buildAnnotatedString {
                             append(shownMetadata?.title.orEmpty())
                             if (showLikedHeart) {
                                 append(" ")
                                 appendInlineContent(LIKED_HEART_ID)
                             }
-                        },
-                    inlineContent =
+                        }
+                    }
+                val heartColor = MaterialTheme.colorScheme.primary
+                val titleInlineContent =
+                    remember(heartColor) {
                         mapOf(
                             LIKED_HEART_ID to
                                 InlineTextContent(Placeholder(0.75.em, 0.75.em, PlaceholderVerticalAlign.TextCenter)) {
                                     Icon(
                                         painterResource(R.drawable.favorite),
                                         null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = heartColor,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 },
-                        ),
+                        )
+                    }
+                Text(
+                    text = titleText,
+                    inlineContent = titleInlineContent,
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = textColor,
@@ -956,16 +1017,18 @@ fun AnimatedVisibilityScope.VinylPlayer(
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onOpenAlbum),
                 )
                 val artistLine =
-                    buildAnnotatedString {
-                        val artists = shownMetadata?.artists.orEmpty()
-                        artists.forEachIndexed { index, artist ->
-                            val id = artist.id
-                            if (id != null) {
-                                withLink(LinkAnnotation.Clickable(id, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.None))) { onOpenArtist(id) }) { append(artist.name) }
-                            } else {
-                                append(artist.name)
+                    remember(shownMetadata?.artists, onOpenArtist) {
+                        buildAnnotatedString {
+                            val artists = shownMetadata?.artists.orEmpty()
+                            artists.forEachIndexed { index, artist ->
+                                val id = artist.id
+                                if (id != null) {
+                                    withLink(LinkAnnotation.Clickable(id, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.None))) { onOpenArtist(id) }) { append(artist.name) }
+                                } else {
+                                    append(artist.name)
+                                }
+                                if (index != artists.lastIndex) append(", ")
                             }
-                            if (index != artists.lastIndex) append(", ")
                         }
                     }
                 Text(
@@ -1016,31 +1079,48 @@ internal fun VinylTime(positionMs: () -> Long, durationMs: () -> Long, color: Co
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun VinylPlayerToggle(contentColor: Color, modifier: Modifier = Modifier) {
+fun VinylPlayerToggle(
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    tintOverride: Color? = null,
+    differenceNegative: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) return
     var enabled by rememberPreference(ArcVinylPlayerKey, ArcVinylPlayerDefault)
     val haptics = LocalHapticFeedback.current
     val turn by animateFloatAsState(if (enabled) 360f else 0f, spring(0.5f, Spring.StiffnessLow), label = "vinylToggleTurn")
     val press = remember { MutableInteractionSource() }
-    IconButton(
-        interactionSource = press,
-        onClick = {
-            haptics.performHapticFeedback(if (enabled) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-            enabled = !enabled
-        },
+    val effectiveTint = tintOverride ?: contentColor.copy(alpha = if (enabled) 1f else 0.5f)
+    Box(
+        contentAlignment = Alignment.Center,
         modifier =
             modifier
                 .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                 .padding(top = 8.dp, end = 8.dp)
-                .pressBounce(press),
+                .pressBounce(press)
+                .size(48.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    interactionSource = press,
+                    indication = androidx.compose.material3.ripple(bounded = true),
+                    onClick = {
+                        haptics.performHapticFeedback(if (enabled) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                        enabled = !enabled
+                    },
+                    onLongClick = onLongClick,
+                ),
     ) {
         Icon(
             painter = painterResource(R.drawable.album),
             contentDescription = stringResource(R.string.vinyl_player_toggle),
-            tint = contentColor.copy(alpha = if (enabled) 1f else 0.5f),
-            modifier = Modifier.rotateModifier(turn),
+            tint = effectiveTint,
+            modifier =
+                Modifier
+                    .rotateModifier(turn)
+                    .differenceBlend(differenceNegative),
         )
     }
 }

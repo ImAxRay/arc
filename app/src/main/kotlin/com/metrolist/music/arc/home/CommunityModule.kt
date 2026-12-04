@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,7 +81,7 @@ fun CommunityPlaylistCard(
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         }
 
-    val dbPlaylist by database.playlistByBrowseId(item.playlist.id).collectAsStateWithLifecycle(initialValue = null)
+    val dbPlaylist by remember(database, item.playlist.id) { database.playlistByBrowseId(item.playlist.id) }.collectAsStateWithLifecycle(initialValue = null)
     val isBookmarked = dbPlaylist?.playlist?.bookmarkedAt != null
 
     Card(
@@ -363,15 +364,11 @@ fun CommunityModule(env: HomeEnv) {
     Column {
         ModuleHeader(stringResource(R.string.from_the_community))
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(playlists) { item ->
+            items(playlists, key = { it.playlist.id }) { item ->
                 CommunityPlaylistCard(
                     item = item,
-                    onClick = { env.navController.navigate("online_playlist/${item.playlist.id.removePrefix("VL")}") },
-                    onSongClick = { song ->
-                        if (!env.isListenTogetherGuest) {
-                            env.playerConnection.playQueue(YouTubeQueue(song.endpoint ?: WatchEndpoint(videoId = song.id), song.toMediaMetadata()))
-                        }
-                    },
+                    onClick = { env.openYtItem(item.playlist) },
+                    onSongClick = { song -> env.playYtSong(song) },
                 )
             }
         }

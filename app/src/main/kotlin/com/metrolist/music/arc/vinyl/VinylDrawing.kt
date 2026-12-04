@@ -1,8 +1,6 @@
 package com.metrolist.music.arc.vinyl
 
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -10,7 +8,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -18,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -28,6 +24,25 @@ internal const val LABEL_RATIO = 0.3f
 internal const val ARM_OUTER = 0.95f
 internal const val ARM_INNER = 0.52f
 
+internal class RecordDrawCache {
+    val playTriangle = Path()
+    private var lastCenter = Offset.Unspecified
+    private var lastGlyph = Float.NaN
+
+    fun triangle(center: Offset, glyph: Float): Path {
+        if (center != lastCenter || glyph != lastGlyph) {
+            playTriangle.reset()
+            playTriangle.moveTo(center.x - glyph * 0.5f, center.y - glyph * 0.8f)
+            playTriangle.lineTo(center.x + glyph * 0.85f, center.y)
+            playTriangle.lineTo(center.x - glyph * 0.5f, center.y + glyph * 0.8f)
+            playTriangle.close()
+            lastCenter = center
+            lastGlyph = glyph
+        }
+        return playTriangle
+    }
+}
+
 internal fun DrawScope.drawRecord(
     center: Offset,
     radius: Float,
@@ -36,6 +51,7 @@ internal fun DrawScope.drawRecord(
     grooves: ImageBitmap?,
     art: ImageBitmap?,
     isPlaying: Boolean,
+    cache: RecordDrawCache = RecordDrawCache(),
 ) {
     val topLeft = IntOffset((center.x - radius).roundToInt(), (center.y - radius).roundToInt())
     val discSize = IntSize((radius * 2f).roundToInt(), (radius * 2f).roundToInt())
@@ -54,18 +70,12 @@ internal fun DrawScope.drawRecord(
     rotate(degrees, center) {
         drawCircle(Color(0xFFE4DDCF), labelRadius, center)
         art?.let { image ->
-            val side = min(image.width, image.height)
-            val label = Path().apply { addOval(Rect(center, labelRadius)) }
-            clipPath(label) {
-                drawImage(
-                    image,
-                    srcOffset = IntOffset((image.width - side) / 2, (image.height - side) / 2),
-                    srcSize = IntSize(side, side),
-                    dstOffset = IntOffset((center.x - labelRadius).roundToInt(), (center.y - labelRadius).roundToInt()),
-                    dstSize = IntSize((labelRadius * 2f).roundToInt(), (labelRadius * 2f).roundToInt()),
-                    filterQuality = FilterQuality.Medium,
-                )
-            }
+            drawImage(
+                image,
+                dstOffset = IntOffset((center.x - labelRadius).roundToInt(), (center.y - labelRadius).roundToInt()),
+                dstSize = IntSize((labelRadius * 2f).roundToInt(), (labelRadius * 2f).roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
         }
     }
     drawCircle(Color(0xFF0D0C0B), radius * 0.016f, center)
@@ -73,14 +83,7 @@ internal fun DrawScope.drawRecord(
     if (!isPlaying) {
         val glyph = labelRadius * 0.34f
         drawCircle(Color.Black.copy(alpha = 0.5f), glyph * 1.5f, center)
-        val triangle =
-            Path().apply {
-                moveTo(center.x - glyph * 0.5f, center.y - glyph * 0.8f)
-                lineTo(center.x + glyph * 0.85f, center.y)
-                lineTo(center.x - glyph * 0.5f, center.y + glyph * 0.8f)
-                close()
-            }
-        drawPath(triangle, Color.White)
+        drawPath(cache.triangle(center, glyph), Color.White)
     }
 }
 

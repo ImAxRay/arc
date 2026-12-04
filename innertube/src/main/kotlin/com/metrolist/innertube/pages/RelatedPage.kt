@@ -42,7 +42,7 @@ data class RelatedPage(
                         ?.runs
                         ?.firstOrNull()
                         ?.text ?: return null,
-                artists = PageHelper.extractArtists(secondaryLineRuns?.firstOrNull()),
+                artists = PageHelper.extractArtistsOrPlain(secondaryLineRuns),
                 album =
                     renderer.flexColumns.getOrNull(2)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.let {
                         Album(

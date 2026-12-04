@@ -117,7 +117,7 @@ fun SongMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
-    val songState = database.song(originalSong.id).collectAsStateWithLifecycle(initialValue = originalSong)
+    val songState = remember(database, originalSong.id) { database.song(originalSong.id) }.collectAsStateWithLifecycle(initialValue = originalSong)
     val song = songState.value ?: originalSong
     val downloadUtil = LocalDownloadUtil.current
     val download by downloadUtil
@@ -150,6 +150,18 @@ fun SongMenu(
 
     var showEditDialog by rememberSaveable {
         mutableStateOf(false)
+    }
+    var showSetArtistDialog by remember { mutableStateOf(false) }
+    if (showSetArtistDialog) {
+        com.metrolist.music.arc.SetArtistDialog(
+            songIds = listOf(song.id),
+            initial = song.orderedArtists.joinToString(", ") { it.name },
+            onDismiss = { showSetArtistDialog = false },
+            onDone = {
+                showSetArtistDialog = false
+                onDismiss()
+            },
+        )
     }
 
     val TextFieldValueSaver: Saver<TextFieldValue, *> =
@@ -243,6 +255,7 @@ fun SongMenu(
         onGetSongIds = { listOf(song.id) },
         onDismiss = {
             showChoosePlaylistDialog = false
+            onDismiss()
         },
     )
 
@@ -473,12 +486,10 @@ fun SongMenu(
                             }
                         }
                     } else {
-                        // Regular song: toggle like
-                        val s = song.song.toggleLike()
-                        database.query {
-                            update(s)
+                        // Regular song: toggle like atomically from latest DB row
+                        database.toggleSongLikeAtomic(songId = song.id) { updated ->
+                            syncUtils.likeSong(updated)
                         }
-                        syncUtils.likeSong(s)
                     }
                 },
             ) {
@@ -501,6 +512,8 @@ fun SongMenu(
 
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
+    var showMore by remember { mutableStateOf(false) }
+
     LazyColumn(
         contentPadding =
             PaddingValues(
@@ -511,28 +524,28 @@ fun SongMenu(
             ),
     ) {
         item {
-            NewActionGrid(
-                actions =
-                    listOf(
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.edit),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                            text = stringResource(R.string.edit),
-                            onClick = {
-                                titleField = TextFieldValue(song.song.title)
-                                artistField =
-                                    TextFieldValue(
-                                        song.orderedArtists.joinToString(", ") { it.name },
+            val topActions =
+                buildList {
+                    if (!isGuest) {
+                        add(
+                            NewAction(
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.playlist_play),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(28.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                showEditDialog = true
-                            },
-                        ),
+                                },
+                                text = stringResource(R.string.play_next),
+                                onClick = {
+                                    onDismiss()
+                                    playerConnection.playNext(song.toMediaItem())
+                                },
+                            ),
+                        )
+                    }
+                    add(
                         NewAction(
                             icon = {
                                 Icon(
@@ -545,6 +558,8 @@ fun SongMenu(
                             text = stringResource(R.string.add_to_playlist),
                             onClick = { showChoosePlaylistDialog = true },
                         ),
+                    )
+                    add(
                         NewAction(
                             icon = {
                                 Icon(
@@ -560,146 +575,141 @@ fun SongMenu(
                                 com.metrolist.music.arc.shareSong(context, song.id, song.song.title, song.artists.firstOrNull()?.name)
                             },
                         ),
-                    ),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
-                columns = if (isGuest) 2 else 3,
+                    )
+                }
+            NewActionGrid(
+                actions = topActions,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                columns = topActions.size.coerceIn(1, 3),
             )
         }
-        item {
-            Material3MenuGroup(
-                items =
-                    listOfNotNull(
-                        if (listenTogetherManager != null && listenTogetherManager.isInRoom && !listenTogetherManager.isHost) {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.suggest_to_host)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.queue_music),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    val durationMs = if (song.song.duration > 0) song.song.duration.toLong() * 1000 else 180000L
-                                    val trackInfo =
-                                        com.metrolist.music.listentogether.TrackInfo(
-                                            id = song.id,
-                                            title = song.song.title,
-                                            artist = song.orderedArtists.joinToString(", ") { it.name },
-                                            album = song.song.albumName,
-                                            duration = durationMs,
-                                            thumbnail = song.thumbnailUrl,
-                                        )
-                                    listenTogetherManager.suggestTrack(trackInfo)
-                                    onDismiss()
-                                },
-                            )
-                        } else {
-                            null
-                        },
-                        if (!isGuest) {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.start_radio)) },
-                                description = { Text(text = stringResource(R.string.start_radio_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.radio),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    onDismiss()
-                                    playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                                },
-                            )
-                        } else {
-                            null
-                        },
-                        dislikeMenuItem(song.id) { onDismiss() },
-                        if (!isGuest) {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.play_next)) },
-                                description = { Text(text = stringResource(R.string.play_next_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.playlist_play),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    onDismiss()
-                                    playerConnection.playNext(song.toMediaItem())
-                                },
-                            )
-                        } else {
-                            null
-                        },
-                        if (!isGuest) {
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.add_to_queue)) },
-                                description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.queue_music),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    onDismiss()
-                                    playerConnection.addToQueue(song.toMediaItem())
-                                },
-                            )
-                        } else {
-                            null
-                        },
-                    ),
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
         item {
             Material3MenuGroup(
                 items =
                     buildList {
-                        add(
-                            Material3MenuItemData(
-                                title = {
-                                    Text(
-                                        text = if (isPinned) stringResource(R.string.unpin_from_speed_dial) else stringResource(R.string.pin_to_speed_dial),
-                                    )
-                                },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        if (isPinned) {
-                                            database.speedDialDao.delete(song.id)
-                                        } else {
-                                            database.speedDialDao.insert(
-                                                SpeedDialItem(
-                                                    id = song.id,
-                                                    title = song.song.title,
-                                                    subtitle = song.artists.joinToString(", ") { it.name },
-                                                    subtitleIds = song.artists.joinToString(", ") { it.id },
-                                                    thumbnailUrl = song.song.thumbnailUrl,
-                                                    type = "SONG",
-                                                    explicit = song.song.explicit,
-                                                    albumId = song.album?.id,
-                                                    albumName = song.album?.title
-                                                ),
+                        if (listenTogetherManager != null && listenTogetherManager.isInRoom && !listenTogetherManager.isHost) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.suggest_to_host)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.queue_music),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        val durationMs = if (song.song.duration > 0) song.song.duration.toLong() * 1000 else 180000L
+                                        val trackInfo =
+                                            com.metrolist.music.listentogether.TrackInfo(
+                                                id = song.id,
+                                                title = song.song.title,
+                                                artist = song.orderedArtists.joinToString(", ") { it.name },
+                                                album = song.song.albumName,
+                                                duration = durationMs,
+                                                thumbnail = song.thumbnailUrl,
                                             )
-                                        }
+                                        listenTogetherManager.suggestTrack(trackInfo)
+                                        onDismiss()
+                                    },
+                                ),
+                            )
+                        }
+                        if (!isGuest) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.start_radio)) },
+                                    description = { Text(text = stringResource(R.string.start_radio_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.radio),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        onDismiss()
+                                        playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+                                    },
+                                ),
+                            )
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.add_to_queue)) },
+                                    description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.queue_music),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        onDismiss()
+                                        playerConnection.addToQueue(song.toMediaItem())
+                                    },
+                                ),
+                            )
+                        }
+                        if (!com.metrolist.music.arc.isOwnFile(song.id)) {
+                            add(
+                                when (download?.state) {
+                                    Download.STATE_COMPLETED -> {
+                                        Material3MenuItemData(
+                                            title = { Text(text = stringResource(R.string.remove_download)) },
+                                            icon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.offline),
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                DownloadService.sendRemoveDownload(
+                                                    context,
+                                                    ExoDownloadService::class.java,
+                                                    song.id,
+                                                    false,
+                                                )
+                                            },
+                                        )
                                     }
-                                    onDismiss()
+
+                                    Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
+                                        Material3MenuItemData(
+                                            title = { Text(text = stringResource(R.string.downloading)) },
+                                            icon = {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(24.dp),
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            },
+                                            onClick = {
+                                                DownloadService.sendRemoveDownload(
+                                                    context,
+                                                    ExoDownloadService::class.java,
+                                                    song.id,
+                                                    false,
+                                                )
+                                            },
+                                        )
+                                    }
+
+                                    else -> {
+                                        Material3MenuItemData(
+                                            title = { Text(text = stringResource(R.string.action_download)) },
+                                            description = { Text(text = stringResource(R.string.download_desc)) },
+                                            icon = {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.download),
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                downloadUtil.download(song)
+                                            },
+                                        )
+                                    }
                                 },
-                            ),
-                        )
-                        // For episodes, use "Save for later" / "Remove from saved" (Episodes for Later playlist)
-                        // For regular songs, use "Add to library"
+                            )
+                        }
+                        add(dislikeMenuItem(song.id) { onDismiss() })
                         if (song.song.isEpisode) {
                             val isEpisodeSaved = song.song.inLibrary != null
                             add(
@@ -733,8 +743,6 @@ fun SongMenu(
                                     onClick = {
                                         coroutineScope.launch(Dispatchers.IO) {
                                             val shouldBeSaved = !isEpisodeSaved
-
-                                            // Update local database first (optimistic update)
                                             database.query {
                                                 update(
                                                     song.song.copy(
@@ -743,59 +751,10 @@ fun SongMenu(
                                                     ),
                                                 )
                                             }
-
-                                            // Sync with YouTube (handles login check internally)
                                             val setVideoId = if (isEpisodeSaved) database.getSetVideoId(song.id)?.setVideoId else null
                                             syncUtils.saveEpisode(song.id, shouldBeSaved, setVideoId)
                                         }
                                         onDismiss()
-                                    },
-                                ),
-                            )
-                        } else {
-                            add(
-                                Material3MenuItemData(
-                                    title = {
-                                        Text(
-                                            text =
-                                                stringResource(
-                                                    if (song.song.inLibrary == null) {
-                                                        R.string.add_to_library
-                                                    } else {
-                                                        R.string.remove_from_library
-                                                    },
-                                                ),
-                                        )
-                                    },
-                                    description = { Text(text = stringResource(R.string.add_to_library_desc)) },
-                                    icon = {
-                                        Icon(
-                                            painter =
-                                                painterResource(
-                                                    if (song.song.inLibrary == null) {
-                                                        R.drawable.library_add
-                                                    } else {
-                                                        R.drawable.library_add_check
-                                                    },
-                                                ),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        val currentSong = song.song
-                                        val isInLibrary = currentSong.inLibrary != null
-                                        val token =
-                                            if (isInLibrary) currentSong.libraryRemoveToken else currentSong.libraryAddToken
-
-                                        token?.let {
-                                            coroutineScope.launch {
-                                                YouTube.feedback(listOf(it))
-                                            }
-                                        }
-
-                                        database.query {
-                                            update(song.song.toggleLibrary())
-                                        }
                                     },
                                 ),
                             )
@@ -872,23 +831,6 @@ fun SongMenu(
                                 ),
                             )
                         }
-                        // Delete uploaded song option
-                        if (song.song.isUploaded) {
-                            add(
-                                Material3MenuItemData(
-                                    title = { Text(text = stringResource(R.string.delete_uploaded_song)) },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.delete),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        showDeleteUploadedDialog = true
-                                    },
-                                ),
-                            )
-                        }
                     },
             )
         }
@@ -898,80 +840,8 @@ fun SongMenu(
         item {
             Material3MenuGroup(
                 items =
-                    listOf(
-                        when (download?.state) {
-                            Download.STATE_COMPLETED -> {
-                                Material3MenuItemData(
-                                    title = {
-                                        Text(
-                                            text = stringResource(R.string.remove_download),
-                                        )
-                                    },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.offline),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        DownloadService.sendRemoveDownload(
-                                            context,
-                                            ExoDownloadService::class.java,
-                                            song.id,
-                                            false,
-                                        )
-                                    },
-                                )
-                            }
-
-                            Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
-                                Material3MenuItemData(
-                                    title = { Text(text = stringResource(R.string.downloading)) },
-                                    icon = {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(24.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    },
-                                    onClick = {
-                                        DownloadService.sendRemoveDownload(
-                                            context,
-                                            ExoDownloadService::class.java,
-                                            song.id,
-                                            false,
-                                        )
-                                    },
-                                )
-                            }
-
-                            else -> {
-                                Material3MenuItemData(
-                                    title = { Text(text = stringResource(R.string.action_download)) },
-                                    description = { Text(text = stringResource(R.string.download_desc)) },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.download),
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        downloadUtil.download(song)
-                                    },
-                                )
-                            }
-                        },
-                    ),
-            )
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-
-        item {
-            Material3MenuGroup(
-                items =
                     buildList {
-                        // Don't show "View Artist" for podcast episodes
-                        if (!song.song.isEpisode) {
+                        if (!song.song.isEpisode && song.orderedArtists.isNotEmpty()) {
                             add(
                                 Material3MenuItemData(
                                     title = { Text(text = stringResource(R.string.view_artist)) },
@@ -994,7 +864,6 @@ fun SongMenu(
                             )
                         }
                         if (song.song.albumId != null) {
-                            // Show "View Podcast" for episodes, "View Album" for songs
                             val isPodcast = song.song.isEpisode
                             add(
                                 Material3MenuItemData(
@@ -1021,7 +890,6 @@ fun SongMenu(
                                 ),
                             )
                         }
-                        // Subscribe to podcast option for episodes
                         song.song.albumId?.takeIf { song.song.isEpisode }?.let { podcastId ->
                             add(
                                 Material3MenuItemData(
@@ -1060,8 +928,6 @@ fun SongMenu(
                                         coroutineScope.launch(Dispatchers.IO) {
                                             val existingPodcast = podcastEntity
                                             val isCurrentlySaved = existingPodcast?.bookmarkedAt != null
-
-                                            // Call the API to save/unsave on YTM
                                             YouTube
                                                 .savePodcast(podcastId, !isCurrentlySaved)
                                                 .onSuccess {
@@ -1069,15 +935,11 @@ fun SongMenu(
                                                 }.onFailure { e ->
                                                     Timber.e(e, "[PODCAST_LIB] savePodcast API failed")
                                                 }
-
-                                            // Update local database
                                             if (existingPodcast != null) {
-                                                Timber.d("[PODCAST_LIB] Updating existing podcast")
                                                 database.query {
                                                     update(existingPodcast.toggleBookmark())
                                                 }
                                             } else {
-                                                Timber.d("[PODCAST_LIB] Creating new podcast entry")
                                                 database.query {
                                                     insert(
                                                         PodcastEntity(
@@ -1095,50 +957,195 @@ fun SongMenu(
                                 ),
                             )
                         }
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.refetch)) },
-                                description = { Text(text = stringResource(R.string.refetch_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.sync),
-                                        contentDescription = null,
-                                        modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
-                                    )
-                                },
-                                onClick = {
-                                    refetchIconDegree -= 360
-                                    scope.launch(Dispatchers.IO) {
-                                        YouTube.queue(listOf(song.id)).onSuccess {
-                                            val newSong = it.firstOrNull()
-                                            if (newSong != null) {
-                                                database.transaction {
-                                                    update(song, newSong.toMediaMetadata())
-                                                }
+                        if (!showMore) {
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.arc_menu_more)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.more_horiz),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showMore = true },
+                                ),
+                            )
+                        } else {
+                            add(
+                                Material3MenuItemData(
+                                    title = {
+                                        Text(
+                                            text = if (isPinned) stringResource(R.string.unpin_from_speed_dial) else stringResource(R.string.pin_to_speed_dial),
+                                        )
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(if (isPinned) R.drawable.remove else R.drawable.add),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            if (isPinned) {
+                                                database.speedDialDao.delete(song.id)
+                                            } else {
+                                                database.speedDialDao.insert(
+                                                    SpeedDialItem(
+                                                        id = song.id,
+                                                        title = song.song.title,
+                                                        subtitle = song.artists.joinToString(", ") { it.name },
+                                                        subtitleIds = song.artists.joinToString(", ") { it.id },
+                                                        thumbnailUrl = song.song.thumbnailUrl,
+                                                        type = "SONG",
+                                                        explicit = song.song.explicit,
+                                                        albumId = song.album?.id,
+                                                        albumName = song.album?.title
+                                                    ),
+                                                )
                                             }
                                         }
-                                    }
-                                },
-                            ),
-                        )
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.details)) },
-                                description = { Text(text = stringResource(R.string.details_desc)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.info),
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = {
-                                    onDismiss()
-                                    bottomSheetPageState.show {
-                                        ShowMediaInfo(song.id)
-                                    }
-                                },
-                            ),
-                        )
+                                        onDismiss()
+                                    },
+                                ),
+                            )
+                            if (!song.song.isEpisode) {
+                                add(
+                                    Material3MenuItemData(
+                                        title = {
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        if (song.song.inLibrary == null) {
+                                                            R.string.add_to_library
+                                                        } else {
+                                                            R.string.remove_from_library
+                                                        },
+                                                    ),
+                                            )
+                                        },
+                                        description = { Text(text = stringResource(R.string.add_to_library_desc)) },
+                                        icon = {
+                                            Icon(
+                                                painter =
+                                                    painterResource(
+                                                        if (song.song.inLibrary == null) {
+                                                            R.drawable.library_add
+                                                        } else {
+                                                            R.drawable.library_add_check
+                                                        },
+                                                    ),
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            val currentSong = song.song
+                                            val isInLibrary = currentSong.inLibrary != null
+                                            val token =
+                                                if (isInLibrary) currentSong.libraryRemoveToken else currentSong.libraryAddToken
+                                            token?.let {
+                                                coroutineScope.launch {
+                                                    YouTube.feedback(listOf(it))
+                                                }
+                                            }
+                                            database.query {
+                                                update(song.song.toggleLibrary())
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.arc_set_artist)) },
+                                    description = { Text(text = stringResource(R.string.arc_set_artist_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.person),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = { showSetArtistDialog = true },
+                                ),
+                            )
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.edit)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.edit),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        titleField = TextFieldValue(song.song.title)
+                                        artistField = TextFieldValue(song.orderedArtists.joinToString(", ") { it.name })
+                                        showEditDialog = true
+                                    },
+                                ),
+                            )
+                            if (!com.metrolist.music.arc.isOwnFile(song.id)) {
+                                add(
+                                    Material3MenuItemData(
+                                        title = { Text(text = stringResource(R.string.refetch)) },
+                                        description = { Text(text = stringResource(R.string.refetch_desc)) },
+                                        icon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.sync),
+                                                contentDescription = null,
+                                                modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
+                                            )
+                                        },
+                                        onClick = {
+                                            refetchIconDegree -= 360
+                                            scope.launch(Dispatchers.IO) {
+                                                YouTube.queue(listOf(song.id)).onSuccess {
+                                                    val newSong = it.firstOrNull()
+                                                    if (newSong != null) {
+                                                        database.transaction {
+                                                            update(song, newSong.toMediaMetadata())
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
+                            if (song.song.isUploaded) {
+                                add(
+                                    Material3MenuItemData(
+                                        title = { Text(text = stringResource(R.string.delete_uploaded_song)) },
+                                        icon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.delete),
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            showDeleteUploadedDialog = true
+                                        },
+                                    ),
+                                )
+                            }
+                            add(
+                                Material3MenuItemData(
+                                    title = { Text(text = stringResource(R.string.details)) },
+                                    description = { Text(text = stringResource(R.string.details_desc)) },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.info),
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        onDismiss()
+                                        bottomSheetPageState.show {
+                                            ShowMediaInfo(song.id)
+                                        }
+                                    },
+                                ),
+                            )
+                        }
                     },
             )
         }

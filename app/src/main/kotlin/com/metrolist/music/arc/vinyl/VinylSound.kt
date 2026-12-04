@@ -16,6 +16,9 @@ internal class VinylScrubSound {
     @Volatile private var jumpTo: Double? = null
     @Volatile private var coasting = false
     @Volatile private var coastLive = false
+    @Volatile private var fadeGain = 1f
+    @Volatile private var liveHeadFrame = 0.0
+    @Volatile private var activeSampleRate = 0
     private var coastWritten = 0L
     private var coastOldest = 0L
     private var anchorMs = 0L
@@ -25,12 +28,17 @@ internal class VinylScrubSound {
     fun start(positionMs: Long) {
         val rate = VinylAudioBuffer.sampleRate
         if (rate == 0) return
+        activeSampleRate = rate
         anchorMs = positionMs
-        // The buffer is ahead of what is audible by roughly the output track's length.
-        anchorFrame = VinylAudioBuffer.writtenFrames - rate * OUTPUT_LATENCY_MS / 1000
+        // Measure the real audio sink lead (speaker vs Bluetooth) instead of a fixed 300 ms guess,
+        // so grabbing the record stays locked to what the listener just heard.
+        val leadMs = VinylAudioBuffer.liveLeadMs()
+        anchorFrame = (VinylAudioBuffer.writtenFrames - rate * leadMs / 1000L).coerceAtLeast(VinylAudioBuffer.firstValidFrame)
         targetFrame = anchorFrame.toDouble()
+        liveHeadFrame = targetFrame
         coasting = false
         coastLive = false
+        fadeGain = 1f
         jumpTo = targetFrame
         active = true
         if (thread?.isAlive == true) return
@@ -38,6 +46,25 @@ internal class VinylScrubSound {
             priority = Thread.MAX_PRIORITY
             start()
         }
+    }
+
+    fun setCrossfadeGain(gain: Float) {
+        fadeGain = gain.coerceIn(0f, 1f)
+    }
+
+    /** Exact song timestamp (ms) currently being read by the scratch head. */
+    fun currentSongMs(): Long {
+        val rate = activeSampleRate
+        if (rate <= 0) return anchorMs
+        return anchorMs + (((liveHeadFrame - anchorFrame) * 1000.0) / rate).toLong()
+    }
+
+    /** How many milliseconds of pre-seek audio remain before the frozen coast buffer runs out. */
+    fun remainingCoastMs(): Long {
+        val rate = activeSampleRate
+        if (rate <= 0) return 0L
+        val remainingFrames = (coastWritten - liveHeadFrame).coerceAtLeast(0.0)
+        return ((remainingFrames * 1000.0) / rate).toLong()
     }
 
     fun moveTo(positionMs: Long) {
@@ -113,9 +140,11 @@ internal class VinylScrubSound {
                         right = store[first + 1] + (store[second + 1] - store[first + 1]) * fraction
                     }
                     val crackle = if (random.nextFloat() < 0.0004f) (random.nextFloat() - 0.5f) * 5_000f else 0f
-                    output[index * 2] = ((left + crackle) * level).toInt().coerceIn(-32768, 32767).toShort()
-                    output[index * 2 + 1] = ((right + crackle) * level).toInt().coerceIn(-32768, 32767).toShort()
+                    val gain = level * fadeGain
+                    output[index * 2] = ((left + crackle) * gain).toInt().coerceIn(-32768, 32767).toShort()
+                    output[index * 2 + 1] = ((right + crackle) * gain).toInt().coerceIn(-32768, 32767).toShort()
                 }
+                liveHeadFrame = head
                 track.write(output, 0, output.size)
             }
         } finally {

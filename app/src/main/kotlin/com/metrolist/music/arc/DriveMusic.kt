@@ -13,17 +13,24 @@ import com.metrolist.music.db.MusicDatabase
 import com.metrolist.music.db.entities.ArtistEntity
 import com.metrolist.music.db.entities.SongArtistMap
 import com.metrolist.music.db.entities.SongEntity
+import com.metrolist.music.utils.ArcHttp
 import com.metrolist.music.utils.dataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
 import java.net.ServerSocket
@@ -41,6 +48,7 @@ import java.util.concurrent.TimeUnit
  */
 object DriveMusic {
     private const val PREFIX = "DRIVE_"
+    const val NOT_SIGNED_IN = "Not signed in to Google Drive"
     private const val PICKED_SCOPE = "https://www.googleapis.com/auth/drive.file"
     private const val FOLDERS_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
     private const val SIGN_IN_DAYS = 7L
@@ -71,7 +79,8 @@ object DriveMusic {
     private data class Listing(val files: List<Item> = emptyList(), val nextPageToken: String? = null)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val http by lazy { OkHttpClient.Builder().readTimeout(20, TimeUnit.SECONDS).build() }
+    private val http by lazy { ArcHttp.newBuilder().readTimeout(20, TimeUnit.SECONDS).build() }
+    private val tokenMutex = Mutex()
     @Volatile private var access: Pair<String, Long>? = null
 
     fun isDriveSong(mediaId: String?) = mediaId?.startsWith(PREFIX) == true
@@ -146,18 +155,27 @@ object DriveMusic {
                     CustomTabsIntent.Builder().build().apply { intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                         .launchUrl(context, Uri.parse(url))
                 }
-                val params =
-                    server.accept().use { socket ->
-                        val request = socket.getInputStream().bufferedReader().readLine().orEmpty()
-                        val query = request.substringAfter("?", "").substringBefore(" ")
-                        val params = query.split("&").associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("=", ""), "UTF-8") }
-                        val page = "<html><body style=\"font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:30vh\">" +
-                            (if (params["code"] != null) "Signed in. You can go back to Arc." else "Sign-in was cancelled.") + "</body></html>"
-                        socket.getOutputStream().write(
-                            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${page.toByteArray().size}\r\nConnection: close\r\n\r\n$page".toByteArray(),
-                        )
-                        params
+                val params = coroutineScope {
+                    // accept() ignores cancellation; closing the socket is what wakes it
+                    val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+                        try { awaitCancellation() } finally { runCatching { server.close() } }
                     }
+                    try {
+                        server.accept().use { socket ->
+                            val request = socket.getInputStream().bufferedReader().readLine().orEmpty()
+                            val query = request.substringAfter("?", "").substringBefore(" ")
+                            val params = query.split("&").associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("=", ""), "UTF-8") }
+                            val page = "<html><body style=\"font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:30vh\">" +
+                                (if (params["code"] != null) "Signed in. You can go back to Arc." else "Sign-in was cancelled.") + "</body></html>"
+                            socket.getOutputStream().write(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${page.toByteArray().size}\r\nConnection: close\r\n\r\n$page".toByteArray(),
+                            )
+                            params
+                        }
+                    } finally {
+                        closer.cancel()
+                    }
+                }
                 val code = params["code"] ?: error(params["error"] ?: "Sign-in was cancelled")
                 val token =
                     post(
@@ -172,6 +190,7 @@ object DriveMusic {
                     )
                 val refresh = token.refresh_token ?: error("Google gave no lasting sign-in")
                 access = token.access_token to System.currentTimeMillis() + token.expires_in * 1000
+                SignedOut.drive.value = false
                 context.dataStore.edit {
                     it[RefreshKey] = refresh
                     it[WholeFoldersKey] = wholeFolders
@@ -183,7 +202,10 @@ object DriveMusic {
                 setPicked(context, picked(context).first() + items.map { Picked(it.id, it.name, it.mimeType == FOLDER) })
                 items.size
             }
-        }.onFailure { Timber.tag("ArcDrive").w(it, "Sign-in failed") }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Timber.tag("ArcDrive").w(it, "Sign-in failed")
+        }
     }
 
     private fun item(id: String, token: String): Item =
@@ -192,36 +214,55 @@ object DriveMusic {
             json.decodeFromString<Item>(r.body.string())
         }
 
+    /** The file name and size behind a Drive song, for one synced before Arc noted them; null when Drive can't say. */
+    suspend fun fileInfo(context: Context, mediaId: String): Pair<String, Long>? = withContext(Dispatchers.IO) {
+        val token = accessToken(context) ?: return@withContext null
+        runCatching {
+            http.newCall(authed("https://www.googleapis.com/drive/v3/files/${mediaId.removePrefix(PREFIX)}?fields=name,size&supportsAllDrives=true", token)).execute().use { r ->
+                if (!r.isSuccessful) null else json.decodeFromString<Item>(r.body.string()).let { it.name to (it.size?.toLongOrNull() ?: 0L) }
+            }
+        }.getOrNull()
+    }
+
     /** A fresh access token, renewed a minute before it runs out; null when not signed in. */
     suspend fun accessToken(context: Context): String? = withContext(Dispatchers.IO) {
         access?.takeIf { it.second - 60_000 > System.currentTimeMillis() }?.let { return@withContext it.first }
-        val refresh = context.dataStore.data.first()[RefreshKey] ?: return@withContext null
-        runCatching {
-            post(
-                FormBody.Builder()
-                    .add("refresh_token", refresh)
-                    .add("client_id", BuildConfig.ARC_DRIVE_CLIENT_ID)
-                    .add("client_secret", BuildConfig.ARC_DRIVE_CLIENT_SECRET)
-                    .add("grant_type", "refresh_token")
-                    .build(),
-            )
-        }.onFailure {
-            if (it.message?.contains("answered 400") == true || it.message?.contains("answered 401") == true) SignedOut.drive.value = true
-        }.getOrNull()?.let { token ->
-            SignedOut.drive.value = false
-            // still renewing after the testing limit means Google keeps this sign-in for good
-            val prefs = context.dataStore.data.first()
-            if (prefs[LastingKey] != true && prefs[SignedInAtKey]?.let { System.currentTimeMillis() - it > (SIGN_IN_DAYS + 1) * DAY_MS } == true) {
-                context.dataStore.edit { it[LastingKey] = true }
+        tokenMutex.withLock {
+            access?.takeIf { it.second - 60_000 > System.currentTimeMillis() }?.let { return@withLock it.first }
+            val refresh = context.dataStore.data.first()[RefreshKey] ?: return@withLock null
+            runCatching {
+                post(
+                    FormBody.Builder()
+                        .add("refresh_token", refresh)
+                        .add("client_id", BuildConfig.ARC_DRIVE_CLIENT_ID)
+                        .add("client_secret", BuildConfig.ARC_DRIVE_CLIENT_SECRET)
+                        .add("grant_type", "refresh_token")
+                        .build(),
+                )
+            }.onFailure {
+                if (it.message?.contains("answered 400") == true || it.message?.contains("answered 401") == true) SignedOut.drive.value = true
+            }.getOrNull()?.let { token ->
+                SignedOut.drive.value = false
+                // still renewing after the testing limit means Google keeps this sign-in for good
+                val prefs = context.dataStore.data.first()
+                if (prefs[LastingKey] != true && prefs[SignedInAtKey]?.let { System.currentTimeMillis() - it > (SIGN_IN_DAYS + 1) * DAY_MS } == true) {
+                    context.dataStore.edit { it[LastingKey] = true }
+                }
+                access = token.access_token to System.currentTimeMillis() + token.expires_in * 1000
+                token.access_token
             }
-            access = token.access_token to System.currentTimeMillis() + token.expires_in * 1000
-            token.access_token
         }
     }
 
+    /** A token for playing a Drive song: a lost sign-in fails with [NOT_SIGNED_IN], a slow or missing network as an IOException. */
+    suspend fun streamToken(context: Context): String =
+        accessToken(context)
+            ?: if (SignedOut.drive.value || context.dataStore.data.first()[RefreshKey] == null) error(NOT_SIGNED_IN)
+            else throw java.io.IOException("Google Drive didn't answer")
+
     /** Downloads the song's file into [dir] under its Drive name, for handing to another app. */
     suspend fun download(context: Context, mediaId: String, dir: java.io.File): java.io.File = withContext(Dispatchers.IO) {
-        val token = accessToken(context) ?: error("Not signed in to Google Drive")
+        val token = accessToken(context) ?: error(NOT_SIGNED_IN)
         val id = mediaId.removePrefix(PREFIX)
         val name =
             http.newCall(authed("https://www.googleapis.com/drive/v3/files/$id?fields=name&supportsAllDrives=true", token)).execute().use { r ->
@@ -303,6 +344,7 @@ object DriveMusic {
         if (gone.isNotEmpty() && unreachable.isEmpty()) database.query { deleteSongs(gone.toList()) }
         fresh.forEach { (id, entry) ->
             val (item, folderName) = entry
+            NewSongs.noteDriveFile(id, item.name, item.size?.toLongOrNull())
             val tags = readTags(context, id, token)
             database.transaction {
                 insert(

@@ -9,9 +9,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -56,9 +58,102 @@ private val EvenSpill = FloatArray(SPILL_COLUMNS) { 1f }
 /**
  * A small copy of the cover, loaded once per song for the glow and for deciding where text needs
  * to turn dark. [statusBright] is the patch behind the time and battery, [titleBright] the corner
- * the curved title runs over.
+ * the curved title runs over, and [topLeft]/[topRight] the sampled patches behind the top icons.
  */
-internal class CoverArt(val image: ImageBitmap, val statusBright: Boolean, val titleBright: Boolean, val edge: Int, val spill: FloatArray = EvenSpill)
+internal class CoverArt(
+    val image: ImageBitmap,
+    val statusBright: Boolean,
+    val titleBright: Boolean,
+    val edge: Int,
+    val spill: FloatArray = EvenSpill,
+    val topLeft: Int = android.graphics.Color.BLACK,
+    val topRightInner: Int = android.graphics.Color.BLACK,
+    val topRight: Int = android.graphics.Color.BLACK,
+)
+
+enum class TopIconMode {
+    COMPLEMENTARY,
+    NEGATIVE,
+    ADAPTIVE,
+    CLASSIC,
+    ;
+
+    fun next(): TopIconMode = entries[(ordinal + 1) % entries.size]
+}
+
+val ArcTopIconModeKey = androidx.datastore.preferences.core.stringPreferencesKey("arcTopIconMode")
+
+/**
+ * Draws its content onto the parent offscreen compositing buffer with [BlendMode.Difference],
+ * producing a true per-pixel photographic negative of the cover pixels directly behind the glyph.
+ */
+internal fun Modifier.differenceBlend(enabled: Boolean): Modifier =
+    if (!enabled) {
+        this
+    } else {
+        drawWithContent {
+            drawIntoCanvas { canvas ->
+                canvas.saveLayer(
+                    Rect(Offset.Zero, size),
+                    Paint().apply { blendMode = BlendMode.Difference },
+                )
+                drawContent()
+                canvas.restore()
+            }
+        }
+    }
+
+/**
+ * Computes the tint for a Now Playing top icon sitting over [backdropRgb] under [mode].
+ * For [TopIconMode.NEGATIVE] with [truePixelNegative], returns pure white so [differenceBlend]
+ * inverts the exact underlying cover pixels.
+ */
+internal fun topIconTint(
+    mode: TopIconMode,
+    backdropRgb: Int,
+    fallbackColor: Color,
+    active: Boolean = true,
+    truePixelNegative: Boolean = false,
+): Color {
+    val alpha = if (active) 1f else 0.90f
+    val lum = ColorUtils.calculateLuminance(backdropRgb)
+    return when (mode) {
+        TopIconMode.CLASSIC -> fallbackColor.copy(alpha = if (active) 1f else 0.5f)
+        TopIconMode.ADAPTIVE -> {
+            val ink = if (lum > 0.45) Color(0xFF15110F) else Color.White
+            ink.copy(alpha = alpha)
+        }
+        TopIconMode.NEGATIVE -> {
+            if (truePixelNegative) {
+                Color.White.copy(alpha = if (active) 1f else 0.92f)
+            } else {
+                val r = 255 - android.graphics.Color.red(backdropRgb)
+                val g = 255 - android.graphics.Color.green(backdropRgb)
+                val b = 255 - android.graphics.Color.blue(backdropRgb)
+                val rawInv = android.graphics.Color.rgb(r, g, b)
+                val hct = Hct.fromInt(rawInv)
+                val bgTone = Hct.fromInt(backdropRgb).tone
+                val targetTone = when {
+                    kotlin.math.abs(hct.tone - bgTone) >= 38.0 -> hct.tone
+                    bgTone >= 55.0 -> 14.0
+                    else -> 92.0
+                }
+                Color(Hct.from(hct.hue, hct.chroma.coerceAtLeast(if (hct.chroma > 8.0) 36.0 else hct.chroma), targetTone).toInt())
+                    .copy(alpha = alpha)
+            }
+        }
+        TopIconMode.COMPLEMENTARY -> {
+            val bgHct = Hct.fromInt(backdropRgb)
+            val oppHue = (bgHct.hue + 180.0) % 360.0
+            // Keep bright complementary tint on dark and saturated mid-tone covers (e.g. vivid orange),
+            // switching to dark complementary ink only on genuinely bright/white corners.
+            val useDarkInk = bgHct.tone >= 72.0 && lum > 0.45
+            val targetTone = if (useDarkInk) 22.0 else 88.0
+            val targetChroma = if (bgHct.chroma < GREY_CHROMA) 0.0 else bgHct.chroma.coerceIn(48.0, 76.0)
+            Color(Hct.from(oppHue, targetChroma, targetTone).toInt()).copy(alpha = alpha)
+        }
+    }
+}
 
 /** The last few songs' art, so skipping back and forth swaps the glow in the same frame as the cover. */
 private object CoverArtCache {
@@ -112,7 +207,32 @@ private suspend fun loadCoverArt(context: Context, url: String, titleOnLeft: Boo
         titleBright = if (titleOnLeft) bright(0f, 0.45f, 0.7f, 1f, threshold = 0.55f) else bright(0.55f, 1f, 0.7f, 1f, threshold = 0.55f),
         edge = edgeColor(bitmap, left, top + side * 4 / 5, left + side, top + side),
         spill = spill(bitmap, left, top, side),
+        topLeft = averageColor(bitmap, left, left + (side * 0.20f).toInt(), top + (side * 0.08f).toInt(), top + (side * 0.24f).toInt()),
+        topRightInner = averageColor(bitmap, left + (side * 0.62f).toInt(), left + (side * 0.82f).toInt(), top + (side * 0.08f).toInt(), top + (side * 0.24f).toInt()),
+        topRight = averageColor(bitmap, left + (side * 0.82f).toInt(), left + side, top + (side * 0.08f).toInt(), top + (side * 0.24f).toInt()),
     )
+}
+
+private fun averageColor(bitmap: Bitmap, x0: Int, x1: Int, y0: Int, y1: Int): Int {
+    val sx = x0.coerceIn(0, bitmap.width - 1)
+    val ex = x1.coerceIn(sx + 1, bitmap.width)
+    val sy = y0.coerceIn(0, bitmap.height - 1)
+    val ey = y1.coerceIn(sy + 1, bitmap.height)
+    var r = 0L
+    var g = 0L
+    var b = 0L
+    var count = 0L
+    for (y in sy until ey) {
+        for (x in sx until ex) {
+            val c = bitmap.getPixel(x, y)
+            r += (c shr 16) and 0xFF
+            g += (c shr 8) and 0xFF
+            b += c and 0xFF
+            count++
+        }
+    }
+    if (count == 0L) return android.graphics.Color.BLACK
+    return android.graphics.Color.rgb((r / count).toInt(), (g / count).toInt(), (b / count).toInt())
 }
 
 /**
@@ -184,85 +304,156 @@ private fun luminance(bitmap: Bitmap, x0: Int, x1: Int, y0: Int, y1: Int): Float
  * A new song's art crossfades in over the old one. Needs Android 12 for the blur.
  */
 @Composable
-internal fun CoverGlow(art: CoverArt?, coverBottom: Float, pivot: Offset, cutRadius: Float, alpha: Float, shift: () -> Float = { 0f }, modifier: Modifier = Modifier) {
-    var shown by remember { mutableStateOf<ImageBitmap?>(null) }
+internal fun CoverGlow(
+    art: CoverArt?,
+    coverBottom: () -> Float,
+    pivot: Offset,
+    cutRadius: () -> Float,
+    alpha: () -> Float,
+    shift: () -> Float = { 0f },
+    groundColor: () -> Color = { Color.Transparent },
+    modifier: Modifier = Modifier,
+) {
+    var shown by remember { mutableStateOf(art?.image) }
     var leaving by remember { mutableStateOf<ImageBitmap?>(null) }
     val fade = remember { Animatable(1f) }
     LaunchedEffect(art?.image) {
         val image = art?.image
         if (image == null) {
             shown = null
+            leaving = null
             return@LaunchedEffect
         }
         val old = shown
-        shown = image
-        if (old == null || old === image) return@LaunchedEffect
-        leaving = old
+        if (old == null || old === image) {
+            shown = image
+            leaving = null
+            fade.snapTo(1f)
+            return@LaunchedEffect
+        }
         fade.snapTo(0f)
+        leaving = old
+        shown = image
         fade.animateTo(1f, tween(CROSSFADE_MS))
         leaving = null
     }
-    // a moving cover lights the glow with its own frames
-    val live = MotionCovers.liveFrame.value
-    val current = live ?: shown
     val spill = art?.spill ?: EvenSpill
     val maskPaint = remember { Paint().apply { blendMode = BlendMode.DstIn } }
-    if (rememberVisualsStill() || current == null || coverBottom <= 0f || alpha <= 0.01f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val maskCache = remember { GlowMaskCache() }
+    val coverBottomNow by rememberUpdatedState(coverBottom)
+    val alphaNow by rememberUpdatedState(alpha)
+    val cutRadiusNow by rememberUpdatedState(cutRadius)
+    val visible by remember { derivedStateOf { coverBottomNow() > 0f && alphaNow() > 0.01f } }
+    if (!visible) return
+    val hasImage by remember { derivedStateOf { MotionCovers.liveFrame.value != null || shown != null } }
+    // In Saver mode (or pre-Android 12), skip the expensive blur but keep a cheap vertical gradient
+    // over the bottom edge of the cover so it still melts smoothly into the ground without a hard seam.
+    if (rememberVisualsStill() || !hasImage || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        Canvas(modifier.fillMaxSize()) {
+            val base = groundColor()
+            val a = alphaNow()
+            val bottom = coverBottomNow()
+            if (base == Color.Transparent || a <= 0.01f || bottom <= 0f) return@Canvas
+            val fadeHeight = size.width * BLEND_INTO_COVER * 1.4f
+            val startY = (bottom - fadeHeight).coerceAtLeast(0f)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.55f to base.copy(alpha = 0.55f * a),
+                    1f to base.copy(alpha = a),
+                    startY = startY,
+                    endY = bottom + 2f,
+                ),
+                topLeft = Offset(0f, startY),
+                size = androidx.compose.ui.geometry.Size(size.width, (bottom + 2f - startY).coerceAtLeast(0f)),
+            )
+        }
+        return
+    }
     Canvas(
         modifier
             .fillMaxSize()
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
-                this.alpha = alpha
+                this.alpha = alphaNow()
             }
             .drawWithContent {
                 drawContent()
-                val w = size.width
-                val from = coverBottom - w * BLEND_INTO_COVER
-                val to = coverBottom + w * GLOW_LENGTH * 0.75f
-                val at = { y: Float -> ((y - from) / (to - from)).coerceIn(0f, 1f) }
+                val bottom = coverBottomNow()
+                if (bottom <= 0f) return@drawWithContent
+                maskCache.ensure(size.width, bottom, spill)
                 // The mask is a layer of its own, so the soft lobes hanging below the even fade add up instead of cutting each other.
                 drawIntoCanvas { canvas ->
                     canvas.saveLayer(Rect(Offset.Zero, size), maskPaint)
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            at(coverBottom) to Color.Black,
-                            at(coverBottom + w * 0.2f) to Color.Black.copy(alpha = 0.85f),
-                            at(coverBottom + w * 0.38f) to Color.Black.copy(alpha = 0.45f),
-                            at(coverBottom + w * 0.5f) to Color.Black.copy(alpha = 0.15f),
-                            1f to Color.Transparent,
-                            startY = from,
-                            endY = to,
-                        ),
-                    )
+                    maskCache.vertical?.let { drawRect(it) }
                     // below the cover only, or the lobes would lay the blurred copy over the cover itself
-                    clipRect(top = coverBottom) { spill.forEachIndexed { i, reach ->
-                        val centre = Offset(w * (i + 0.5f) / spill.size, coverBottom + w * 0.1f)
-                        val radius = w * 0.62f * reach
-                        drawCircle(
-                            Brush.radialGradient(
-                                0f to Color.Black.copy(alpha = 0.55f),
-                                0.45f to Color.Black.copy(alpha = 0.3f),
-                                0.75f to Color.Black.copy(alpha = 0.08f),
-                                1f to Color.Transparent,
-                                center = centre,
-                                radius = radius,
-                            ),
-                            radius = radius,
-                            center = centre,
-                        )
-                    } }
+                    clipRect(top = bottom) {
+                        val centres = maskCache.lobeCentres
+                        val radii = maskCache.lobeRadii
+                        val brushes = maskCache.lobeBrushes
+                        for (i in centres.indices) {
+                            drawCircle(brushes[i], radius = radii[i], center = centres[i])
+                        }
+                    }
                     canvas.restore()
                 }
-                if (cutRadius > 0f) drawCircle(Color.Black, cutRadius, pivot, blendMode = BlendMode.DstOut)
+                val cut = cutRadiusNow()
+                if (cut > 0f) drawCircle(Color.Black, cut, pivot, blendMode = BlendMode.DstOut)
             }.blur(20.dp),
     ) {
+        val bottom = coverBottomNow()
+        if (bottom <= 0f) return@Canvas
+        val live = MotionCovers.liveFrame.value
+        val current = live ?: shown ?: return@Canvas
         val moved = shift()
         translate(left = moved) {
-            if (live == null) leaving?.let { drawCoverAndMirror(it, coverBottom, 1f, moved != 0f) }
-            drawCoverAndMirror(current, coverBottom, if (live == null && leaving != null) fade.value else 1f, moved != 0f)
+            if (live == null) leaving?.let { drawCoverAndMirror(it, bottom, 1f, moved != 0f) }
+            drawCoverAndMirror(current, bottom, if (live == null && leaving != null) fade.value else 1f, moved != 0f)
         }
+    }
+}
+
+private class GlowMaskCache {
+    private var width = -1f
+    private var bottom = -1f
+    private var spill: FloatArray? = null
+    var vertical: Brush? = null
+    var lobeCentres = emptyArray<Offset>()
+    var lobeRadii = FloatArray(0)
+    var lobeBrushes = emptyArray<Brush>()
+
+    fun ensure(w: Float, b: Float, s: FloatArray) {
+        if (w == width && b == bottom && spill === s && vertical != null) return
+        width = w
+        bottom = b
+        spill = s
+        val from = b - w * BLEND_INTO_COVER
+        val to = b + w * GLOW_LENGTH * 0.75f
+        val at = { y: Float -> ((y - from) / (to - from)).coerceIn(0f, 1f) }
+        vertical =
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                at(b) to Color.Black,
+                at(b + w * 0.2f) to Color.Black.copy(alpha = 0.85f),
+                at(b + w * 0.38f) to Color.Black.copy(alpha = 0.45f),
+                at(b + w * 0.5f) to Color.Black.copy(alpha = 0.15f),
+                1f to Color.Transparent,
+                startY = from,
+                endY = to,
+            )
+        lobeCentres = Array(s.size) { i -> Offset(w * (i + 0.5f) / s.size, b + w * 0.1f) }
+        lobeRadii = FloatArray(s.size) { i -> w * 0.62f * s[i] }
+        lobeBrushes =
+            Array(s.size) { i ->
+                Brush.radialGradient(
+                    0f to Color.Black.copy(alpha = 0.55f),
+                    0.45f to Color.Black.copy(alpha = 0.3f),
+                    0.75f to Color.Black.copy(alpha = 0.08f),
+                    1f to Color.Transparent,
+                    center = lobeCentres[i],
+                    radius = lobeRadii[i],
+                )
+            }
     }
 }
 
@@ -281,8 +472,8 @@ private fun DrawScope.drawCoverAndMirror(image: ImageBitmap, bottom: Float, alph
     column()
     // Mirrored copies either side, so a glow slid sideways never blurs in empty space at its edge.
     if (sides) {
-        for (at in listOf(-size.width, size.width)) {
-            translate(left = at) { scale(-1f, 1f, pivot = Offset(size.width / 2, bottom)) { column() } }
-        }
+        val pivot = Offset(size.width / 2, bottom)
+        translate(left = -size.width) { scale(-1f, 1f, pivot = pivot) { column() } }
+        translate(left = size.width) { scale(-1f, 1f, pivot = pivot) { column() } }
     }
 }

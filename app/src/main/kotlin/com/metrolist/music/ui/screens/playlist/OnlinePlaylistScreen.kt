@@ -6,8 +6,12 @@
 package com.metrolist.music.ui.screens.playlist
 
 import com.metrolist.music.arc.SaveIcon
+import com.metrolist.music.arc.SongSelectionBar
+import com.metrolist.music.arc.rememberSongSelection
+import com.metrolist.music.arc.selectableSong
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,14 +19,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -155,40 +162,24 @@ fun OnlinePlaylistScreen(
             }
         }
 
-    var inSelectMode by remember { mutableStateOf(false) }
-    val selection =
-        remember {
-            mutableStateListOf<String>()
-        }
-    var selectionAnchorSongId by remember { mutableStateOf<String?>(null) }
-    val onExitSelectionMode = {
-        inSelectMode = false
-        selection.clear()
-        selectionAnchorSongId = null
-    }
-
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(isSearching) { if (isSearching) focusRequester.requestFocus() }
-
-    LaunchedEffect(filteredSongs) {
-        selection.fastForEachReversed { songId ->
-            if (filteredSongs.find { it.second.id == songId } == null) {
-                selection.remove(songId)
-            }
-        }
-
-        if (selectionAnchorSongId != null && filteredSongs.none { it.second.id == selectionAnchorSongId }) {
-            selectionAnchorSongId = filteredSongs.firstOrNull { it.second.id in selection }?.second?.id
-        }
-    }
-
     if (isSearching) {
         BackHandler {
             isSearching = false
             query = TextFieldValue()
         }
-    } else if (inSelectMode) {
-        BackHandler(onBack = onExitSelectionMode)
+    }
+
+    val selection = rememberSongSelection()
+
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(isSearching) { if (isSearching) focusRequester.requestFocus() }
+
+    LaunchedEffect(filteredSongs) {
+        selection.ids.fastForEachReversed { songId ->
+            if (filteredSongs.find { it.second.id == songId } == null) {
+                selection.ids.remove(songId)
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -265,80 +256,42 @@ fun OnlinePlaylistScreen(
                     }
 
                     itemsIndexed(filteredSongs, key = { index, (_, songItem) -> "${songItem.id}_$index" }) { index, (_, songItem) ->
-                        val onCheckedChange: (Boolean) -> Unit = {
-                            if (it) {
-                                selection.add(songItem.id)
-                            } else {
-                                selection.remove(songItem.id)
-                            }
-                        }
-
+                        val songEnabled = !hideExplicit || !songItem.explicit
                         YouTubeListItem(
                             item = songItem,
                             isActive = mediaMetadata?.id == songItem.id,
                             isPlaying = isPlaying,
-                            isSelected = inSelectMode && songItem.id in selection,
                             modifier =
                                 Modifier
-                                    .combinedClickable(
-                                        enabled = !hideExplicit || !songItem.explicit,
-                                        onClick = {
-                                            if (inSelectMode) {
-                                                onCheckedChange(songItem.id !in selection)
-                                            } else if (songItem.id == mediaMetadata?.id) {
-                                                playerConnection.togglePlayPause()
-                                            } else {
-                                                playerConnection.playQueue(
-                                                    YouTubePlaylistQueue(
-                                                        playlistId = playlist.id,
-                                                        playlistTitle = playlist.title,
-                                                        initialSongs = filteredSongs.map { it.second },
-                                                        initialContinuation = viewModel.continuation,
-                                                        startIndex = index,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        onLongClick = {
-                                            if (!inSelectMode) {
-                                                inSelectMode = true
-                                                onCheckedChange(true)
-                                                selectionAnchorSongId = songItem.id
-                                            } else {
-                                                val anchorIndex =
-                                                    selectionAnchorSongId?.let { anchorSongId ->
-                                                        filteredSongs.indexOfFirst { it.second.id == anchorSongId }
-                                                    } ?: -1
-
-                                                if (anchorIndex == -1) {
-                                                    onCheckedChange(true)
-                                                    selectionAnchorSongId = songItem.id
+                                    .background(if (songItem.id in selection.ids) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                    .then(
+                                        if (songEnabled) {
+                                            Modifier.selectableSong(songItem.id, selection) {
+                                                if (songItem.id == mediaMetadata?.id) {
+                                                    playerConnection.togglePlayPause()
                                                 } else {
-                                                    val range = if (anchorIndex <= index) anchorIndex..index else index..anchorIndex
-                                                    for (rangeIndex in range) {
-                                                        val rangeSongId = filteredSongs[rangeIndex].second.id
-                                                        if (rangeSongId !in selection) {
-                                                            selection.add(rangeSongId)
-                                                        }
-                                                    }
+                                                    playerConnection.playQueue(
+                                                        YouTubePlaylistQueue(
+                                                            playlistId = playlist.id,
+                                                            playlistTitle = playlist.title,
+                                                            initialSongs = filteredSongs.map { it.second },
+                                                            initialContinuation = viewModel.continuation,
+                                                            startIndex = index,
+                                                        ),
+                                                    )
                                                 }
                                             }
+                                        } else {
+                                            Modifier
                                         },
                                     ).animateItem(),
                             trailingContent = {
-                                if (inSelectMode) {
-                                    Checkbox(
-                                        checked = songItem.id in selection,
-                                        onCheckedChange = onCheckedChange,
-                                    )
-                                } else {
-                                    IconButton(onClick = {
-                                        menuState.show {
-                                            YouTubeSongMenu(songItem, menuState::dismiss)
-                                        }
-                                    }) {
-                                        Icon(painterResource(R.drawable.more_vert), null)
+                                IconButton(onClick = {
+                                    menuState.show {
+                                        YouTubeSongMenu(songItem, menuState::dismiss)
                                     }
+                                }) {
+                                    Icon(painterResource(R.drawable.more_vert), null)
                                 }
                             },
                         )
@@ -363,17 +316,7 @@ fun OnlinePlaylistScreen(
 
         TopAppBar(
             title = {
-                if (inSelectMode) {
-                    Text(
-                        text =
-                            if (isPodcastPlaylist) {
-                                pluralStringResource(R.plurals.n_episode, selection.size, selection.size)
-                            } else {
-                                pluralStringResource(R.plurals.n_song, selection.size, selection.size)
-                            },
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                } else if (isSearching) {
+                if (isSearching) {
                     TextField(
                         value = query,
                         onValueChange = { query = it },
@@ -409,61 +352,24 @@ fun OnlinePlaylistScreen(
                         if (isSearching) {
                             isSearching = false
                             query = TextFieldValue()
-                        } else if (inSelectMode) {
-                            onExitSelectionMode()
                         } else {
                             navController.navigateUp()
                         }
                     },
                     onLongClick = {
-                        if (!isSearching && !inSelectMode) {
+                        if (!isSearching) {
                             navController.backToMain()
                         }
                     },
                 ) {
                     Icon(
-                        painter =
-                            painterResource(
-                                if (inSelectMode) R.drawable.close else R.drawable.arrow_back,
-                            ),
+                        painter = painterResource(R.drawable.arrow_back),
                         contentDescription = null,
                     )
                 }
             },
             actions = {
-                if (inSelectMode) {
-                    Checkbox(
-                        checked = selection.size == filteredSongs.size && selection.isNotEmpty(),
-                        onCheckedChange = {
-                            if (selection.size == filteredSongs.size) {
-                                selection.clear()
-                            } else {
-                                selection.clear()
-                                selection.addAll(filteredSongs.map { it.second.id })
-                            }
-                        },
-                    )
-                    IconButton(
-                        enabled = selection.isNotEmpty(),
-                        onClick = {
-                            menuState.show {
-                                YouTubeSelectionSongMenu(
-                                    songSelection =
-                                        filteredSongs
-                                            .filter { it.second.id in selection }
-                                            .map { it.second },
-                                    onDismiss = menuState::dismiss,
-                                    clearAction = onExitSelectionMode,
-                                )
-                            }
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.more_vert),
-                            contentDescription = null,
-                        )
-                    }
-                } else if (!isSearching) {
+                if (!isSearching) {
                     IconButton(
                         onClick = { isSearching = true },
                     ) {
@@ -474,6 +380,26 @@ fun OnlinePlaylistScreen(
                     }
                 }
             },
+        )
+
+        SongSelectionBar(
+            selection = selection,
+            all = { filteredSongs.map { it.second.id }.distinct() },
+            picked = { filteredSongs.map { it.second }.distinctBy { it.id }.filter { it.id in selection.ids }.map { it.toMediaMetadata() } },
+            onMore = {
+                menuState.show {
+                    YouTubeSelectionSongMenu(
+                        songSelection = filteredSongs.map { it.second }.distinctBy { it.id }.filter { it.id in selection.ids },
+                        onDismiss = menuState::dismiss,
+                        clearAction = selection::clear,
+                        compact = true,
+                    )
+                }
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)),
         )
 
         SnackbarHost(
@@ -712,6 +638,7 @@ private fun OnlinePlaylistHeader(
                             songs = songs,
                             coroutineScope = coroutineScope,
                             onDismiss = menuState::dismiss,
+                            fromHeader = true,
                         )
                     }
                 },

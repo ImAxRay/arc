@@ -226,7 +226,9 @@ fun SearchScreen(
                                 ),
                             keyboardActions =
                                 KeyboardActions(
-                                    onSearch = { onSearch(query.text) },
+                                    onSearch = {
+                                        if (searchSource == SearchSource.LOCAL) keyboardController?.hide() else onSearch(query.text)
+                                    },
                                 ),
                         )
 
@@ -306,7 +308,6 @@ fun SearchScreen(
                 SearchSource.LOCAL -> {
                     LocalSearchScreen(
                         query = query.text,
-                        onDismiss = { navController.navigateUp() },
                         pureBlack = pureBlack,
                     )
                 }

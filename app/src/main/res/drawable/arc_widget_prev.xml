@@ -6,5 +6,5 @@
     android:viewportHeight="24">
     <path
         android:fillColor="@color/arc_widget_ink"
-        android:pathData="M18.5,6 L10,12 L18.5,18Z M6,6h2v12h-2z" />
+        android:pathData="M18,5v14L8,12z M5,5h2.4v14H5z" />
 </vector>

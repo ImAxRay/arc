@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.metrolist.music.LocalDatabase
 import com.metrolist.music.LocalPlayerAwareWindowInsets
@@ -49,10 +49,10 @@ fun DriveSettings(navController: NavController) {
     val context = LocalContext.current
     val database = LocalDatabase.current
     val scope = rememberCoroutineScope()
-    val signedIn by remember { DriveMusic.signedIn(context) }.collectAsState(initial = false)
-    val wholeFolders by remember { DriveMusic.wholeFolders(context) }.collectAsState(initial = false)
-    val accessEnds by remember { DriveMusic.folderAccessEnds(context) }.collectAsState(initial = null)
-    val picked by remember { DriveMusic.picked(context) }.collectAsState(initial = emptyList())
+    val signedIn by remember { DriveMusic.signedIn(context) }.collectAsStateWithLifecycle(initialValue = false)
+    val wholeFolders by remember { DriveMusic.wholeFolders(context) }.collectAsStateWithLifecycle(initialValue = false)
+    val accessEnds by remember { DriveMusic.folderAccessEnds(context) }.collectAsStateWithLifecycle(initialValue = null)
+    val picked by remember { DriveMusic.picked(context) }.collectAsStateWithLifecycle(initialValue = emptyList())
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var unreachable by remember { mutableStateOf(emptySet<String>()) }

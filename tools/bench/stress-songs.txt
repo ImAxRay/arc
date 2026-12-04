@@ -1,0 +1,14 @@
+# Stress-test songs for arc-check.py. One per line: video id | what it tests | optional checks
+# Checks: min_pos=S (position must reach S seconds within 12 s, e.g. a SponsorBlock skip)
+#         advances (the next song must start on its own within 60 s)
+jYcqdB72Cfs | LIDA - SAPSAN: 4 h long, lyrics, Cyrillic
+paJ667SueZU | nyan.mp3: blank LRC lines at 0:47 (lyrics jump bug)
+3_g2un5M350 | The Weeknd - Starboy: plain Topic song
+kJQP7kiw5Fk | Despacito: Spanish lyrics, 22 s SponsorBlock intro | min_pos=20
+sOnqjkJTMaA | Thriller: 253 s SponsorBlock intro | min_pos=250
+ZRtdQ81jPUQ | YOASOBI - Idol: Japanese lyrics, romanization
+gdZLi9oWNZg | BTS - Dynamite: Korean and English lyrics
+fJ9rUzIMcZQ | Bohemian Rhapsody: long well-known lyrics
+WNcsUNKlAKw | Clair de Lune: instrumental, no lyrics
+8UXircX3VdM | Shine On You Crazy Diamond: 26 min, user upload
+Mh1hKt5kQ_4 | The Beatles - Her Majesty: 23 s, track end | advances

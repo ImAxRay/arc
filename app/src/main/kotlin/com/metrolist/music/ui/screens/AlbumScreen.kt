@@ -352,6 +352,7 @@ fun AlbumScreen(
                                                 albumWithSongs.artists,
                                             ),
                                         onDismiss = menuState::dismiss,
+                                        fromHeader = true,
                                     )
                                 }
                             },

@@ -29,6 +29,11 @@ import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.music.constants.AudioQuality
 import com.metrolist.music.utils.potoken.PoTokenGenerator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
@@ -48,6 +53,17 @@ object InnerTubeXPlayer {
 
     private val bundleMutex = Mutex()
     private val streamClientFailures = java.util.concurrent.ConcurrentHashMap<String, FailedStreamClients>()
+    private val extractionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<FlightKey, CompletableDeferred<Result<PlaybackData>>>()
+
+    private data class FlightKey(
+        val videoId: String,
+        val quality: InnerTubeXAudioQuality,
+        val excludedClients: Set<String>,
+        val isExplicit: Boolean?,
+        val isUploaded: Boolean?,
+        val allowBoundedRange: Boolean,
+    )
 
     @Synchronized
     fun initialize(context: Context) {
@@ -81,31 +97,62 @@ object InnerTubeXPlayer {
             // Mobile data and hotspots get their own quality; everything else uses the Wi-Fi one.
             val chosen = if (connectivityManager.isActiveNetworkMetered) mobileQuality else audioQuality
             val resolvedQuality = chosen.toInnerTubeX()
-            val stream =
-                requireNotNull(
-                    resolveWithClientFallback(excludedClients) { clients, useLowQuality ->
-                        bundle().extractor.extract(
-                            videoId = videoId,
-                            hints = hints,
-                            excludedClients = clients,
-                            audioQuality = if (useLowQuality) InnerTubeXAudioQuality.LOW else resolvedQuality,
-                            clientPlaybackNonce = generateClientPlaybackNonce(),
+            val key =
+                FlightKey(
+                    videoId = videoId,
+                    quality = resolvedQuality,
+                    excludedClients = excludedClients,
+                    isExplicit = hints.isExplicit,
+                    isUploaded = hints.isUploaded,
+                    allowBoundedRange = allowBoundedRange,
+                )
+            val created = CompletableDeferred<Result<PlaybackData>>()
+            val existing = inFlight.putIfAbsent(key, created)
+            if (existing != null) return existing.await()
+
+            extractionScope.launch {
+                val outcome =
+                    try {
+                        val stream =
+                            requireNotNull(
+                                resolveWithClientFallback(excludedClients) { clients, useLowQuality ->
+                                    bundle().extractor.extract(
+                                        videoId = videoId,
+                                        hints = hints,
+                                        excludedClients = clients,
+                                        audioQuality = if (useLowQuality) InnerTubeXAudioQuality.LOW else resolvedQuality,
+                                        clientPlaybackNonce = generateClientPlaybackNonce(),
+                                    )
+                                },
+                            ) { "InnerTubeX returned no playable stream" }
+                        check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
+                        Result.success(stream.toPlaybackData())
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: StreamResolveException) {
+                        val cause = error.cause
+                        Result.failure(
+                            if (error.reason == StreamResolveException.Reason.NETWORK && cause != null) {
+                                cause
+                            } else {
+                                error
+                            },
                         )
-                    },
-                ) { "InnerTubeX returned no playable stream" }
-            check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
-            Result.success(stream.toPlaybackData())
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    } finally {
+                        inFlight.remove(key, created)
+                    }
+                created.complete(outcome)
+            }.invokeOnCompletion { error ->
+                inFlight.remove(key, created)
+                if (!created.isCompleted) {
+                    created.complete(Result.failure(error ?: CancellationException("Stream extraction cancelled")))
+                }
+            }
+            created.await()
         } catch (error: CancellationException) {
             throw error
-        } catch (error: StreamResolveException) {
-            val cause = error.cause
-            Result.failure(
-                if (error.reason == StreamResolveException.Reason.NETWORK && cause != null) {
-                    cause
-                } else {
-                    error
-                },
-            )
         } catch (error: Exception) {
             Result.failure(error)
         }
@@ -258,6 +305,13 @@ object InnerTubeXPlayer {
                     tokenProvider = tokenProvider,
                     logger = logger,
                 )
+            applicationContext?.let { ctx ->
+                val bootstrapPrefs = ctx.getSharedPreferences("innertubex_player_bootstrap", Context.MODE_PRIVATE)
+                extractor.setPlayerBootstrapCache(
+                    read = { bootstrapPrefs.getString("snapshot", null) },
+                    write = { snapshot -> bootstrapPrefs.edit().putString("snapshot", snapshot).apply() },
+                )
+            }
             ExtractionBundle(latestTransport.generation, cipherService, extractor, configParser).also { currentBundle = it }
         }
     }

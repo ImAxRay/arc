@@ -35,7 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,20 +51,26 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.exoplayer.offline.Download
 import androidx.navigation.NavController
 import coil3.annotation.DelicateCoilApi
 import coil3.annotation.ExperimentalCoilApi
 import coil3.imageLoader
 import com.metrolist.music.LocalDatabase
+import com.metrolist.music.LocalDownloadUtil
 import com.metrolist.music.LocalPlayerAwareWindowInsets
 import com.metrolist.music.LocalPlayerConnection
 import com.metrolist.music.R
 import com.metrolist.music.arc.TopAppBar
 import com.metrolist.music.arc.arcScroll
 import com.metrolist.music.arc.switchItem
+import com.metrolist.music.constants.AudioQuality
+import com.metrolist.music.constants.AudioQualityDownloadKey
 import com.metrolist.music.constants.AutoDownloadOnLikeKey
 import com.metrolist.music.constants.MaxImageCacheSizeKey
 import com.metrolist.music.constants.MaxSongCacheSizeKey
+import com.metrolist.music.db.entities.Song
 import com.metrolist.music.extensions.tryOrNull
 import com.metrolist.music.ui.component.ActionPromptDialog
 import com.metrolist.music.ui.component.EnumDialog
@@ -73,7 +78,9 @@ import com.metrolist.music.ui.component.IconButton
 import com.metrolist.music.ui.component.Material3SettingsGroup
 import com.metrolist.music.ui.component.Material3SettingsItem
 import com.metrolist.music.ui.utils.backToMain
+import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
+import com.metrolist.music.utils.shouldAutoDownloadLikedSong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -83,8 +90,50 @@ import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 
 private const val MB = 1024 * 1024L
+private const val DEFAULT_ESTIMATED_DURATION_SECONDS = 210L
 private val songCacheValues = listOf(0, 128, 256, 512, 1024, 2048, 4096, 8192, -1)
 private val imageCacheValues = listOf(0, 128, 256, 512, 1024, 2048, 4096, 8192)
+
+internal data class DownloadSizeEstimate(
+    val averageBytes: Long,
+    val worstCaseBytes: Long,
+)
+
+internal fun estimateDownloadSize(
+    songs: List<Song>,
+    quality: AudioQuality,
+): DownloadSizeEstimate {
+    val averageBytesPerSecond = when (quality) {
+        AudioQuality.HIGH -> 13_500L
+        AudioQuality.AUTO -> 12_000L
+        AudioQuality.LOW -> 6_500L
+    }
+    val worstCaseBytesPerSecond = when (quality) {
+        AudioQuality.HIGH -> 20_000L
+        AudioQuality.AUTO -> 18_000L
+        AudioQuality.LOW -> 9_000L
+    }
+    var averageBytes = 0L
+    var worstCaseBytes = 0L
+    for (song in songs) {
+        val knownLength = song.format?.takeIf { format ->
+            format.contentLength > 0L && when (quality) {
+                AudioQuality.LOW -> format.bitrate in 1..96_000
+                AudioQuality.HIGH -> format.bitrate >= 96_000
+                AudioQuality.AUTO -> true
+            }
+        }?.contentLength
+        if (knownLength != null) {
+            averageBytes += knownLength
+            worstCaseBytes += knownLength
+        } else {
+            val durationSeconds = song.song.duration.takeIf { it > 0 }?.toLong() ?: DEFAULT_ESTIMATED_DURATION_SECONDS
+            averageBytes += durationSeconds * averageBytesPerSecond
+            worstCaseBytes += durationSeconds * worstCaseBytesPerSecond
+        }
+    }
+    return DownloadSizeEstimate(averageBytes = averageBytes, worstCaseBytes = worstCaseBytes)
+}
 
 private class Slice(val label: Int, val bytes: Long, val color: Color)
 
@@ -105,13 +154,40 @@ fun StorageSettings(
     val (maxImageCacheSize, onMaxImageCacheSizeChange) = rememberPreference(MaxImageCacheSizeKey, 512)
     val (maxSongCacheSize, onMaxSongCacheSizeChange) = rememberPreference(MaxSongCacheSizeKey, 1024)
     val (autoDownloadOnLike, onAutoDownloadOnLikeChange) = rememberPreference(AutoDownloadOnLikeKey, false)
-    val downloadedCount by remember { database.downloadedSongsByNameAsc().map { it.size } }.collectAsState(0)
+    val (downloadQuality) = rememberEnumPreference(AudioQualityDownloadKey, AudioQuality.HIGH)
+    val downloadUtil = LocalDownloadUtil.current
+    val downloads by downloadUtil.downloads.collectAsStateWithLifecycle()
+    val downloadedCount by remember { database.downloadedSongsByNameAsc().map { it.size } }.collectAsStateWithLifecycle(0)
+    val likedSongs by remember { database.likedSongsByCreateDateAsc() }.collectAsStateWithLifecycle(emptyList())
+    val missingLikedSongs = remember(likedSongs, downloads) {
+        likedSongs.filter { song ->
+            shouldAutoDownloadLikedSong(song.song) &&
+                downloads[song.id]?.state.let { state ->
+                    state != Download.STATE_COMPLETED &&
+                        state != Download.STATE_DOWNLOADING &&
+                        state != Download.STATE_QUEUED
+                }
+        }
+    }
+    val likedDownloadEstimate = remember(missingLikedSongs, downloadQuality) {
+        estimateDownloadSize(missingLikedSongs, downloadQuality)
+    }
+    val likedDownloadSizeLabel = remember(likedDownloadEstimate, context) {
+        val avg = Formatter.formatShortFileSize(context, likedDownloadEstimate.averageBytes)
+        val worst = Formatter.formatShortFileSize(context, likedDownloadEstimate.worstCaseBytes)
+        if (likedDownloadEstimate.worstCaseBytes > likedDownloadEstimate.averageBytes && avg != worst) {
+            context.getString(R.string.arc_download_size_estimate_range, avg, worst)
+        } else {
+            avg
+        }
+    }
 
     // Both caches read their size limit only when the app starts.
     val startSongSize = remember { maxSongCacheSize }
     val startImageSize = remember { maxImageCacheSize }
 
     var clearDownloads by remember { mutableStateOf(false) }
+    var downloadExistingLikedDialog by remember { mutableStateOf(false) }
     var clearCacheDialog by remember { mutableStateOf(false) }
     var clearImageCacheDialog by remember { mutableStateOf(false) }
     var songSizeDialog by remember { mutableStateOf(false) }
@@ -273,6 +349,48 @@ fun StorageSettings(
         )
     }
 
+    if (downloadExistingLikedDialog) {
+        AlertDialog(
+            onDismissRequest = { downloadExistingLikedDialog = false },
+            title = { Text(stringResource(R.string.arc_download_existing_liked)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        pluralStringResource(
+                            R.plurals.arc_download_existing_liked_dialog,
+                            missingLikedSongs.size,
+                            missingLikedSongs.size,
+                            likedDownloadSizeLabel,
+                        ),
+                    )
+                    TextButton(
+                        onClick = {
+                            downloadExistingLikedDialog = false
+                            navController.navigate("auto_playlist/liked")
+                        },
+                    ) {
+                        Text(stringResource(R.string.arc_open_liked))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        missingLikedSongs.forEach { downloadUtil.download(it) }
+                        downloadExistingLikedDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.action_download))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { downloadExistingLikedDialog = false }) {
+                    Text(stringResource(id = android.R.string.cancel))
+                }
+            },
+        )
+    }
+
     if (showCacheWarningDialog) {
         AlertDialog(
             onDismissRequest = { showCacheWarningDialog = false },
@@ -360,19 +478,48 @@ fun StorageSettings(
         Material3SettingsGroup(
             title = stringResource(R.string.arc_storage_downloads),
             icon = R.drawable.download,
-            items = listOf(
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.download),
-                    title = { Text(stringResource(R.string.downloaded_songs)) },
-                    description = {
-                        Text(pluralStringResource(R.plurals.arc_storage_downloaded, downloadedCount, Formatter.formatShortFileSize(context, downloadSize), downloadedCount))
-                    },
-                    trailingContent = bin(downloadSize > 0) { clearDownloads = true },
-                    opensPage = true,
-                    onClick = { navController.navigate("auto_playlist/downloaded") },
-                ),
-                switchItem(R.drawable.favorite, R.string.arc_download_liked, R.string.auto_download_on_like_desc, autoDownloadOnLike, onAutoDownloadOnLikeChange),
-            ),
+            items = buildList {
+                add(
+                    Material3SettingsItem(
+                        icon = painterResource(R.drawable.download),
+                        title = { Text(stringResource(R.string.downloaded_songs)) },
+                        description = {
+                            Text(pluralStringResource(R.plurals.arc_storage_downloaded, downloadedCount, Formatter.formatShortFileSize(context, downloadSize), downloadedCount))
+                        },
+                        trailingContent = bin(downloadSize > 0) { clearDownloads = true },
+                        opensPage = true,
+                        onClick = { navController.navigate("auto_playlist/downloaded") },
+                    ),
+                )
+                add(
+                    switchItem(
+                        R.drawable.favorite,
+                        R.string.arc_download_liked,
+                        R.string.arc_download_liked_desc,
+                        autoDownloadOnLike,
+                        onAutoDownloadOnLikeChange,
+                    ),
+                )
+                if (autoDownloadOnLike && missingLikedSongs.isNotEmpty()) {
+                    add(
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.download),
+                            title = { Text(stringResource(R.string.arc_download_existing_liked)) },
+                            description = {
+                                Text(
+                                    pluralStringResource(
+                                        R.plurals.arc_download_existing_liked_desc,
+                                        missingLikedSongs.size,
+                                        missingLikedSongs.size,
+                                        likedDownloadSizeLabel,
+                                    ),
+                                )
+                            },
+                            onClick = { downloadExistingLikedDialog = true },
+                        ),
+                    )
+                }
+            },
         )
         Spacer(Modifier.height(27.dp))
 

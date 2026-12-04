@@ -31,6 +31,9 @@ class SilenceDetectorAudioProcessor(
     var instantModeEnabled = false
 
     @Volatile
+    var bypassed = false
+
+    @Volatile
     private var consecutiveSilentFrames = 0L
 
     @Volatile
@@ -40,7 +43,7 @@ class SilenceDetectorAudioProcessor(
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+            return AudioProcessor.AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
@@ -50,7 +53,7 @@ class SilenceDetectorAudioProcessor(
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
 
-        if (instantModeEnabled && sampleRate > 0 && channelCount > 0) {
+        if (!bypassed && instantModeEnabled && sampleRate > 0 && channelCount > 0) {
             detectSilence(inputBuffer)
         } else {
             clearSilenceState()
@@ -64,30 +67,41 @@ class SilenceDetectorAudioProcessor(
 
     private fun detectSilence(inputBuffer: ByteBuffer) {
         inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        val channels = channelCount
+        val bytesPerFrame = channels * 2
+        val limit = inputBuffer.limit()
+        val minSilentFrames = (minSilenceDurationUs * sampleRate) / 1_000_000L
+        val threshold = silenceThreshold
+        var silentFrames = consecutiveSilentFrames
+        var pos = inputBuffer.position()
 
-        val frameCount = inputBuffer.remaining() / 2 / channelCount
-        val basePosition = inputBuffer.position()
-
-        repeat(frameCount) { frameIndex ->
+        while (pos + bytesPerFrame <= limit) {
             var framePeak = 0
-            repeat(channelCount) { channelIndex ->
-                val sampleIndex = basePosition + (frameIndex * channelCount + channelIndex) * 2
-                framePeak = maxOf(framePeak, abs(inputBuffer.getShort(sampleIndex).toInt()))
+            var chOffset = pos
+            for (c in 0 until channels) {
+                val sample = abs(inputBuffer.getShort(chOffset).toInt())
+                if (sample > framePeak) framePeak = sample
+                chOffset += 2
             }
 
-            if (framePeak < silenceThreshold) {
-                consecutiveSilentFrames++
-                if (consecutiveSilentFrames * 1_000_000L / sampleRate >= minSilenceDurationUs) {
+            if (framePeak < threshold) {
+                silentFrames++
+                if (silentFrames >= minSilentFrames) {
                     inSilence = true
                     if (!notifiedThisSilence) {
                         notifiedThisSilence = true
+                        consecutiveSilentFrames = silentFrames
                         onLongSilence()
                     }
                 }
-            } else {
-                clearSilenceState()
+            } else if (silentFrames != 0L || inSilence) {
+                silentFrames = 0L
+                inSilence = false
+                notifiedThisSilence = false
             }
+            pos += bytesPerFrame
         }
+        consecutiveSilentFrames = silentFrames
     }
 
     private fun clearSilenceState() {

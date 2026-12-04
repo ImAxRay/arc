@@ -91,7 +91,7 @@ fun ArtistStats(stats: List<String>, modifier: Modifier = Modifier) {
 @Composable
 fun ArtistActions(
     subscribed: Boolean,
-    onSubscribe: () -> Unit,
+    onSubscribe: (() -> Unit)?,
     onRadio: (() -> Unit)?,
     onShuffle: (() -> Unit)?,
     onPlay: (() -> Unit)?,
@@ -99,13 +99,15 @@ fun ArtistActions(
     online: Boolean = true,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
-        ArtistAction(
-            label = stringResource(if (subscribed) R.string.subscribed else R.string.subscribe),
-            icon = null,
-            filled = false,
-            onClick = onSubscribe,
-            modifier = Modifier.weight(2f),
-        )
+        onSubscribe?.let {
+            ArtistAction(
+                label = stringResource(if (subscribed) R.string.subscribed else R.string.subscribe),
+                icon = null,
+                filled = false,
+                onClick = it,
+                modifier = Modifier.weight(2f),
+            )
+        }
         // Radio and shuffle hold their places while the artist page loads, so the row doesn't jump when they arrive.
         if (online) {
             ArtistAction(null, R.drawable.radio, false, onRadio ?: {}, Modifier.weight(1f), enabled = onRadio != null)
@@ -141,40 +143,6 @@ private fun ArtistAction(label: String?, @DrawableRes icon: Int?, filled: Boolea
         if (label != null) {
             if (icon != null) Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** A short album section opened out into a grid, for artists whose albums have no full list to go to. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun ArtistAlbumGrid(
-    albums: List<AlbumItem>,
-    activeAlbumId: String?,
-    isPlaying: Boolean,
-    scope: CoroutineScope,
-    onClick: (AlbumItem) -> Unit,
-    onLongClick: (AlbumItem) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Plain rows, because FlowRow's weights ask its children for intrinsic sizes and image loaders can't answer that.
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-        albums.chunked(ALBUM_GRID_COLUMNS).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { album ->
-                    Box(Modifier.weight(1f)) {
-                        YouTubeGridItem(
-                            item = album,
-                            isActive = album.id == activeAlbumId,
-                            isPlaying = isPlaying,
-                            coroutineScope = scope,
-                            fillMaxWidth = true,
-                            modifier = Modifier.combinedClickable(onClick = { onClick(album) }, onLongClick = { onLongClick(album) }),
-                        )
-                    }
-                }
-                repeat(ALBUM_GRID_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
-            }
         }
     }
 }

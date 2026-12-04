@@ -100,7 +100,7 @@ fun YouTubeAlbumMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-    val album by database.albumWithSongs(albumItem.id).collectAsStateWithLifecycle(initialValue = null)
+    val album by remember(database, albumItem.id) { database.albumWithSongs(albumItem.id) }.collectAsStateWithLifecycle(initialValue = null)
     val isPinned by database.speedDialDao.isPinned(albumItem.id).collectAsStateWithLifecycle(initialValue = false)
     val artistNameAliases = LocalArtistNameAliases.current
     val coroutineScope = rememberCoroutineScope()
@@ -529,9 +529,30 @@ fun YouTubeAlbumMenu(
         albumItem.artists?.let { artists ->
             item { Spacer(modifier = Modifier.height(12.dp)) }
             item {
+                var showTransitionsDialog by remember { mutableStateOf(false) }
+                val globalCrossfadeSeconds by com.metrolist.music.utils.rememberPreference(com.metrolist.music.constants.CrossfadeDurationKey, 5f)
+                val albumTransition = com.metrolist.music.arc.rememberAlbumTransition(albumItem.browseId, albumItem.title)
+                if (showTransitionsDialog) {
+                    com.metrolist.music.arc.AlbumCrossfadeDialog(
+                        albumId = albumItem.browseId,
+                        albumTitle = albumItem.title,
+                        onDismiss = { showTransitionsDialog = false },
+                    )
+                }
                 Material3MenuGroup(
                     items =
                         listOf(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.arc_album_transitions)) },
+                                description = { Text(text = com.metrolist.music.arc.albumTransitionLabel(albumTransition, globalCrossfadeSeconds)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.linear_scale),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = { showTransitionsDialog = true },
+                            ),
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.view_artist)) },
                                 description = {

@@ -52,6 +52,7 @@ import com.metrolist.music.utils.rememberEnumPreference
 import com.metrolist.music.utils.rememberPreference
 import com.metrolist.music.viewmodels.PlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.runtime.LaunchedEffect
@@ -323,7 +324,14 @@ fun AddToPlaylistDialog(
         CreatePlaylistDialog(
             onDismiss = { showCreatePlaylistDialog = false },
             initialTextFieldValue = initialTextFieldValue,
-            allowSyncing = allowSyncing
+            allowSyncing = allowSyncing,
+            onPlaylistCreated = { id ->
+                coroutineScope.launch(Dispatchers.IO) {
+                    val created = database.playlist(id).first() ?: return@launch
+                    addSongsAndSync(created, onGetSong())
+                    withContext(Dispatchers.Main) { onDismiss() }
+                }
+            },
         )
     }
 

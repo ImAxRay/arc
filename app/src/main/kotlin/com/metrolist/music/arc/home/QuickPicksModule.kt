@@ -33,10 +33,11 @@ fun QuickPicksModule(env: HomeEnv) {
             title = title,
             onPlay = if (env.isListenTogetherGuest) null else { { env.playAll(title, songs.map { it.toMediaItem() }) } },
         )
+        val artistNameAliases = com.metrolist.music.LocalArtistNameAliases.current
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(songs, key = { "quick_${it.id}" }) { song ->
                 PickCard(
-                    label = song.artists.joinToString { it.name },
+                    label = song.orderedArtists.joinToString { com.metrolist.music.utils.ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) },
                     title = song.title,
                     subtitle = null,
                     thumbnail = song.thumbnailUrl,

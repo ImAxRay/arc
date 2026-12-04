@@ -1,5 +1,43 @@
 # Arc changelog
 
+## 0.9.6
+
+### PLAYER
+
+- **NEW A–B loop**: loop any particular part of the song. Put 2 dots on the progress line by holding it or holding the repeat symbol.
+- **IMPROVED Lyrics Studio**: now adding your own lyrics should be way more comfortable
+- **IMPROVED** some visuals of the top player icons.
+
+### General
+
+- Albums can now have their own crossfade options
+- Set artist on songs and selections.
+- Widget is now spinning a cool vinyl record.
+
+### ADDONS (BETA)
+
+- Addons only mode.
+- The player shows where each song plays from.
+- Share addons by link or file, and limit credits.
+
+### PERFORMANCE
+
+- Songs start faster, and skipping to the next song is close to instant.
+- Smoother lyrics, player opening and cover switches.
+- Less battery use while paused.
+
+### FIXES
+
+- A radio started from a music video plays more than one song.
+- A blank pause line under a second long made the lyrics think the song had started over, so they flew back to the top.
+- Artists without a YouTube Music page keep their name.
+- YouTube Music links open the new song while Arc is running.
+- Tablet layout fixed. Hopefully.
+- Pages that fail to load show Retry instead of loading forever.
+- Release Radar keeps last year's releases in January.
+- A song added through "Add to playlist" -> new playlist lands in it.
+- Sharing a local playlist exports it.
+
 ## 0.9.5
 
 ### SETTINGS OVERHAULED

@@ -248,7 +248,7 @@ internal fun ArcLyricsTitle(labels: ArcLabels, positionMs: () -> Long, durationM
             text = labels.artistText,
             style = TextStyle(fontSize = 16.sp),
             color = color.copy(alpha = 0.9f),
-            onTap = { offset -> labels.artistAt(offset)?.let(labels.onArtist) },
+            onTap = { offset -> labels.artistAt(offset)?.let { (name, id) -> labels.onArtist(name, id) } },
             onHold = labels.onArtistHold,
         )
     }
