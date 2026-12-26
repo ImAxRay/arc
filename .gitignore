@@ -102,7 +102,7 @@ core.*
 *.so
 *.bin
 .env
-app/src/main/java/com/metrolist/music/listentogether/proto/*
+app/src/main/java/io/github/imaxray/arc/listentogether/proto/*
 
 # FFTW third-party library build artifacts
 .build-fftw

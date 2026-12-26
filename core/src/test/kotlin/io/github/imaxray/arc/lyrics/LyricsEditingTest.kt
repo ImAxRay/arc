@@ -132,6 +132,8 @@ class LyricsEditingTest {
         assertEquals("Hello world", readableLyricsPreview(rich))
         assertEquals(LyricsSyncKind.LINE_SYNCED, detectLyricsSyncKind("[00:01.00]Hello"))
         assertEquals(LyricsSyncKind.PLAIN, detectLyricsSyncKind("Hello\nWorld"))
+        assertEquals(LyricsSyncKind.WORD_SYNCED, detectLyricsSyncKind("[00:10.890]Я ПЫЛЬ\n<Я:10.89:10.983|ПЫЛЬ:10.983:11.726>"))
+        assertEquals(LyricsSyncKind.LINE_SYNCED, detectLyricsSyncKind("[00:01.000]<3 you\n[00:02.000]a > b"))
     }
 
     @Test

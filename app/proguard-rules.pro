@@ -10,16 +10,16 @@
 # Without this, R8 assigns short names (e.g. `j`, `k`) to renamed classes in a non-deterministic
 # order, causing byte-for-byte differences between builds. This is required for F-Droid / IzzyOnDroid
 # Reproducible Build verification. Code shrinking (dead code removal) remains fully enabled.
-# Since Metrolist is fully open-source, obfuscation provides no meaningful security benefit.
+# Since Arc is fully open-source, obfuscation provides no meaningful security benefit.
 -dontobfuscate
 
 # WebView JavaScript interfaces
--keepclassmembers class com.metrolist.music.utils.potoken.PoTokenWebView {
+-keepclassmembers class io.github.imaxray.arc.utils.potoken.PoTokenWebView {
     @android.webkit.JavascriptInterface public *;
 }
 
 # Keep PO-token utility classes
--keep class com.metrolist.music.utils.potoken.** { *; }
+-keep class io.github.imaxray.arc.utils.potoken.** { *; }
 
 ## Kotlin Coroutines — Reproducible Build Rules
 # Keep volatile fields in coroutine classes to prevent AtomicFieldUpdater optimisation issues
@@ -145,11 +145,11 @@
 
 ## Queue Persistence Rules
 # Keep queue-related classes to prevent serialization issues in release builds
--keep class com.metrolist.music.models.PersistQueue { *; }
--keep class com.metrolist.music.models.PersistPlayerState { *; }
--keep class com.metrolist.music.models.QueueData { *; }
--keep class com.metrolist.music.models.QueueType { *; }
--keep class com.metrolist.music.playback.queues.** { *; }
+-keep class io.github.imaxray.arc.models.PersistQueue { *; }
+-keep class io.github.imaxray.arc.models.PersistPlayerState { *; }
+-keep class io.github.imaxray.arc.models.QueueData { *; }
+-keep class io.github.imaxray.arc.models.QueueType { *; }
+-keep class io.github.imaxray.arc.playback.queues.** { *; }
 
 # Keep serialization methods for queue persistence
 -keepclassmembers class * implements java.io.Serializable {
@@ -163,15 +163,15 @@
 -keep class com.yalantis.ucrop.view.** { *; }
 
 ## Google Cast Rules (GMS flavor; androidx.mediarouter ships its own consumer rules)
--keep class com.metrolist.music.cast.** { *; }
+-keep class io.github.imaxray.arc.cast.** { *; }
 -keep class com.google.android.gms.cast.** { *; }
 
 ## JSoup re2j optional dependency
 -dontwarn com.google.re2j.**
 
 # Vibra fingerprint library
--keep class com.metrolist.music.recognition.VibraSignature { *; }
--keepclassmembers class com.metrolist.music.recognition.VibraSignature {
+-keep class io.github.imaxray.arc.recognition.VibraSignature { *; }
+-keepclassmembers class io.github.imaxray.arc.recognition.VibraSignature {
     native <methods>;
 }
 
@@ -182,19 +182,19 @@
 -dontwarn io.ktor.**
 
 ## Listen Together Protobuf
--keep class com.metrolist.music.listentogether.proto.** { *; }
--keepclassmembers class com.metrolist.music.listentogether.proto.** { *; }
+-keep class io.github.imaxray.arc.listentogether.proto.** { *; }
+-keepclassmembers class io.github.imaxray.arc.listentogether.proto.** { *; }
 
 ## Discord RPC JNI
--keep class com.metrolist.music.discord.DiscordRpcManager { *; }
--keepclassmembers class com.metrolist.music.discord.DiscordRpcManager {
+-keep class io.github.imaxray.arc.discord.DiscordRpcManager { *; }
+-keepclassmembers class io.github.imaxray.arc.discord.DiscordRpcManager {
     native <methods>;
 }
 
 ## Shazam Kotlinx Serialization
--keepclassmembers class com.metrolist.shazamkit.models.** {
+-keepclassmembers class io.github.imaxray.arc.shazamkit.models.** {
     *** Companion;
 }
--keepclasseswithmembers class com.metrolist.shazamkit.models.** {
+-keepclasseswithmembers class io.github.imaxray.arc.shazamkit.models.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

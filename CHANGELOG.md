@@ -1,5 +1,63 @@
 # Arc changelog
 
+## 0.9.7
+
+### PLAYER GOT BIG VISUAL CHANGES
+
+- NEW home backgrounds.
+- NEW visual style of panels.
+- Basically everything should be more uniform in style.
+- Added a bit of support to devices with different screen resolutions.
+
+### LIBRARY AND SEARCH
+
+- **NEW slider**: jump through a list by day, letter, artist or play time, depending on how it is sorted.
+- Library shows how many songs, albums, artists and playlists you have, with search next to the number.
+- Songs without a cover get one made for them.
+- Playlists and albums share one new header. Tap the covers to change their style.
+- Search opens on songs. An artist or album you type by name goes on top.
+
+### LYRICS
+
+- **NEW source**: Lastwave, it has an amazing vast library of lyrics, timed word by word. Find them on the [clashgram.org](https://clashgram.org/)
+
+### GENERAL
+
+- **NEW Corner style**: from sharp to pebble.
+- Titles and small text are easier to read.
+- New notification sounds
+- New settings can be switched right from the “New in” list.
+- Sign-in reminders show once a day at most.
+- Discord status is gone until Arc has its own Discord app.
+- Removed the music alarm.
+
+### PERFORMANCE
+
+- Home needs about half the time to draw each frame.
+- Smoother cover switches and synced lyrics.
+- Vinyl runs at 60 Hz until you touch it, and lets the screen turn off while paused.
+
+### FIXES
+
+- YouTube songs that stopped with “No playable stream found” play again.
+- 0.9.6 said the tablet layout was fixed. Held sideways, the player had a cover and no buttons.
+- Tapping the bottom edge of the open player hit the hidden navigation bar and switched the player to the other hand.
+- Downloaded songs keep their covers offline.
+- Songs from YouTube mixes and other people’s playlists no longer add themselves to Library. The ones already there stay.
+- Music video covers lose their black bars, and the VEVO logo in them.
+- Queue titles and the player menu are readable in the light theme.
+- An Untitled track with replaced audio kept playing the old file for up to 3 hours.
+- The vinyl view no longer shows the cover player behind the record.
+- Fixed a bug where changing “Quality on Wi-Fi” while a downloaded song was in the player, deleted that song’s file.
+- Fixed a bug where scanning the phone for music while Android was rebuilding its media index found 0 songs, which removed every phone song from Library along with its likes, history and playlist places. The files were fine.
+- Fixed swiping up to leave the app pausing the song, or moving it to the start if the swipe began on the progress line.
+- Fixed deleted downloads still being marked as downloaded after clearing all downloads, which also made them impossible to download again.
+- Fixed radio never loading more songs again after a short network drop.
+- Fixed queue changes made in the last 20 seconds before a crossfade being undone by the crossfade.
+- Fixed songs getting the lyrics of a different song that was just as long.
+- Fixed playing a song without a network saving it as having no lyrics, permanently.
+- Fixed “Backup created” being shown when no backup was created.
+
 ## 0.9.6a
 
 - Added missing keywords to new settings.

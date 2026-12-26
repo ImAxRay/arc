@@ -88,4 +88,11 @@ class PlaybackErrorPolicyTest {
         assertEquals(30_000L, PlaybackErrorPolicy.networkRetryDelayMs(4))
         assertEquals(30_000L, PlaybackErrorPolicy.networkRetryDelayMs(9))
     }
+
+    @Test
+    fun `audio errors count up until a quiet minute`() {
+        assertEquals(1, PlaybackErrorPolicy.audioErrorsInRow(0, 5_000L))
+        assertEquals(4, PlaybackErrorPolicy.audioErrorsInRow(3, 5_000L))
+        assertEquals(1, PlaybackErrorPolicy.audioErrorsInRow(3, 60_000L))
+    }
 }

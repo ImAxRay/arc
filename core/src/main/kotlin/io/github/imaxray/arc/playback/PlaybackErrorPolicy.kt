@@ -70,6 +70,9 @@ object PlaybackErrorPolicy {
             else -> PlaybackErrorKind.UNRECOVERABLE
         }
 
+    /** Audio output errors in a row, this one included; a minute without one starts the count over. */
+    fun audioErrorsInRow(before: Int, msSinceLast: Long) = if (msSinceLast < 60_000L) before + 1 else 1
+
     fun hasExceededSongRetries(retries: Int) = retries >= MAX_RETRY_PER_SONG
 
     /** Exponential backoff while offline: 3s, 6s, 12s, 24s, then 30s. */

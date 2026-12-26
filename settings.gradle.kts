@@ -37,7 +37,7 @@ dependencyResolutionManagement {
 }
 
 // F-Droid doesn't support foojay-resolver plugin
-rootProject.name = "Metrolist"
+rootProject.name = "Arc"
 include(":app")
 include(":innertube")
 include(":core")

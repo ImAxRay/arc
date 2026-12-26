@@ -7,6 +7,7 @@ json = "20260814"
 kotlin = "2.4.20"
 compose = "1.12.1"
 lifecycle = "2.11.0"
+navigation = "2.9.8" # below 2.9.1 a tab opened again never leaves CREATED and stops updating
 material3 = "1.5.0-alpha28"
 appcompat = "1.8.0"
 media3 = "1.10.1" # 1.11.1 hides Android 17 media controls (#4404)
@@ -14,7 +15,7 @@ mediarouter = "1.8.1"
 castFramework = "22.3.1"
 room = "2.8.5"
 hilt = "2.60.1"
-ktor = "3.6.0"
+ktor = "3.6.2"
 ksp = "2.3.12"
 coil = "3.6.3"
 ucrop = "2.2.11"
@@ -31,7 +32,7 @@ junit = "4.13.2"
 timber = "5.0.1"
 materialKolor = "5.0.1"
 kuromojiIpadic = "0.9.0"
-innertubex = "v0.11.2"
+innertubex = "v0.14.0"
 tinypinyin = "2.0.3"
 protobuf = "4.36.2"
 
@@ -43,6 +44,7 @@ serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-cor
 
 gradle = { module = "com.android.tools.build:gradle", version.ref = "androidGradlePlugin" }
 activity = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 hilt-navigation = { module = "androidx.hilt:hilt-navigation-compose", version.ref = "hiltNavigation" }
 datastore = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 

@@ -38,15 +38,15 @@ composeCompiler {
 }
 
 android {
-    namespace = "com.metrolist.music"
+    namespace = "io.github.imaxray.arc"
     compileSdk = 37
 
     defaultConfig {
         applicationId = applicationIdOverride ?: baseApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 910
-        versionName = "0.9.6.1"
+        versionCode = 911
+        versionName = "0.9.7"
         val baseVersionName = requireNotNull(versionName)
         buildConfigField("String", "BASE_VERSION_NAME", "\"$baseVersionName\"")
         buildCommit?.let { versionName = "$baseVersionName+$it" }
@@ -71,7 +71,9 @@ android {
         buildConfigField("String", "ARC_DRIVE_CLIENT_SECRET", "\"$driveSecret\"")
         buildConfigField("String", "LASTFM_SECRET", "\"$lastFmSecret\"")
         buildConfigField("String", "ARCHITECTURE", "\"universal\"")
-        buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
+        // Arc: Discord RPC stays disabled (0L) until Arc registers its own Discord app
+        val discordAppId = (localProperties.getProperty("ARC_DISCORD_APP_ID") ?: System.getenv("ARC_DISCORD_APP_ID"))?.toLongOrNull() ?: 0L
+        buildConfigField("Long", "DISCORD_APP_ID", "${discordAppId}L")
     }
 
     flavorDimensions += listOf("variant")
@@ -234,7 +236,7 @@ protobuf {
 }
 
 val cleanLegacyProtoSources = tasks.register<Delete>("cleanLegacyProtoSources") {
-    delete(layout.projectDirectory.dir("src/main/java/com/metrolist/music/listentogether/proto"))
+    delete(layout.projectDirectory.dir("src/main/java/io/github/imaxray/arc/listentogether/proto"))
 }
 
 tasks.named("preBuild") {
@@ -269,6 +271,7 @@ dependencies {
     implementation(libs.coroutines.guava)
 
     implementation(libs.activity)
+    implementation(libs.navigation.compose)
     implementation(libs.hilt.navigation)
     implementation(libs.datastore)
 
@@ -313,6 +316,8 @@ dependencies {
 
     implementation(libs.hilt)
     ksp(libs.hilt.compiler)
+    // InnerTubeX is built with Kotlin 2.5; Hilt's own metadata reader stops at 2.4
+    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
 
     implementation(project(":innertube"))
     implementation(project(":core"))

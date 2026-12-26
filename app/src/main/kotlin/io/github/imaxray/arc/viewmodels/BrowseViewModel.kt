@@ -1,0 +1,47 @@
+/**
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package io.github.imaxray.arc.viewmodels
+ 
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.imaxray.arc.innertube.YouTube
+import io.github.imaxray.arc.innertube.models.YTItem
+import io.github.imaxray.arc.utils.reportException
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class BrowseViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle
+) : ViewModel() {
+    private val browseId: String? = savedStateHandle.get<String>("browseId")
+ 
+    val items = MutableStateFlow<List<YTItem>?>(emptyList())
+    val title = MutableStateFlow<String?>("")
+ 
+    val loadFailed = MutableStateFlow(false)
+
+    init {
+        load()
+    }
+
+    fun load() {
+        val id = browseId ?: return
+        loadFailed.value = false
+        viewModelScope.launch {
+            YouTube.browse(id, null).onSuccess { result ->
+                title.value = result.title
+                items.value = result.items.flatMap { it.items }
+            }.onFailure {
+                reportException(it)
+                loadFailed.value = true
+            }
+        }
+    }
+}

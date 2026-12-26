@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.metrolist.innertube"
+    namespace = "io.github.imaxray.arc.innertube"
     compileSdk = 37
 
     defaultConfig {

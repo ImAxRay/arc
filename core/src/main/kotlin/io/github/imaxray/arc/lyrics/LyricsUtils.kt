@@ -9,6 +9,7 @@ import com.atilika.kuromoji.ipadic.Tokenizer
 import com.github.promeg.pinyinhelper.Pinyin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 import java.util.Locale
 
 val LINE_REGEX = "((\\[\\d+:\\d\\d\\.\\d{2,3}\\] ?)+)(.*)".toRegex()
@@ -32,7 +33,8 @@ private val SHOUT_REGEX = "^\\{shout\\}".toRegex()
 @Suppress("RegExpRedundantEscape")
 object LyricsUtils {
     fun cleanTitleForSearch(title: String): String {
-        return title.replace(Regex("\\s*[(\\[].*?[)\\]]"), "").trim()
+        // "(Intro)" is a whole title: an empty search would find just any song
+        return title.replace(Regex("\\s*[(\\[].*?[)\\]]"), "").trim().ifEmpty { title.trim() }
     }
 
     fun filterLyricsCreditLines(lyrics: String): String {
@@ -100,7 +102,20 @@ object LyricsUtils {
         "バ" to "ba", "ビ" to "bi", "ブ" to "bu", "ベ" to "be", "ボ" to "bo",
         "パ" to "pa", "ピ" to "pi", "プ" to "pu", "ペ" to "pe", "ポ" to "po",
         // Chōonpu (long vowel mark)
-        "ー" to ""
+        "ー" to "",
+        // Sounds of loanwords
+        "ティ" to "ti", "ディ" to "di", "トゥ" to "tu", "ドゥ" to "du", "テュ" to "tyu", "デュ" to "dyu",
+        "ファ" to "fa", "フィ" to "fi", "フェ" to "fe", "フォ" to "fo", "フュ" to "fyu",
+        "ウィ" to "wi", "ウェ" to "we", "ウォ" to "wo", "イェ" to "ye",
+        "ヴァ" to "va", "ヴィ" to "vi", "ヴェ" to "ve", "ヴォ" to "vo", "ヴュ" to "vyu", "ヴ" to "vu",
+        "シェ" to "she", "ジェ" to "je", "チェ" to "che",
+        "ツァ" to "tsa", "ツィ" to "tsi", "ツェ" to "tse", "ツォ" to "tso",
+        "クァ" to "kwa", "クィ" to "kwi", "クェ" to "kwe", "クォ" to "kwo", "グァ" to "gwa",
+        // Small kana standing alone, as in a drawn-out "ねぇ", and old letters
+        "ァ" to "a", "ィ" to "i", "ゥ" to "u", "ェ" to "e", "ォ" to "o",
+        "ャ" to "ya", "ュ" to "yu", "ョ" to "yo", "ヮ" to "wa", "ヵ" to "ka", "ヶ" to "ke",
+        "ヰ" to "i", "ヱ" to "e", "ヽ" to "", "ヾ" to "",
+        "、" to ", ", "。" to ". ", "・" to " ", "〜" to "~"
     )
 
     private val HANGUL_ROMAJA_MAP: Map<String, Map<String, String>> = mapOf(
@@ -121,10 +136,10 @@ object LyricsUtils {
         ),
         "jong" to mapOf(
             "ᆨ" to "k", "ᆨᄋ" to "g", "ᆨᄂ" to "ngn", "ᆨᄅ" to "ngn", "ᆨᄆ" to "ngm", "ᆨᄒ" to "kh",
-            "ᆩ" to "kk", "ᆩᄋ" to "kg", "ᆩᄂ" to "ngn", "ᆩᄅ" to "ngn", "ᆩᄆ" to "ngm", "ᆩᄒ" to "kh",
+            "ᆩ" to "kk", "ᆩᄋ" to "kk", "ᆩᄂ" to "ngn", "ᆩᄅ" to "ngn", "ᆩᄆ" to "ngm", "ᆩᄒ" to "kh",
             "ᆪ" to "k", "ᆪᄋ" to "ks", "ᆪᄂ" to "ngn", "ᆪᄅ" to "ngn", "ᆪᄆ" to "ngm", "ᆪᄒ" to "kch",
             "ᆫ" to "n", "ᆫᄅ" to "ll", "ᆬ" to "n", "ᆬᄋ" to "nj", "ᆬᄂ" to "nn", "ᆬᄅ" to "nn",
-            "ᆬᄆ" to "nm", "ᆬㅎ" to "nch", "ᆭ" to "n", "ᆭᄋ" to "nh", "ᆭᄅ" to "nn", "ᆮ" to "t",
+            "ᆬᄆ" to "nm", "ᆬᄒ" to "nch", "ᆭ" to "n", "ᆭᄋ" to "n", "ᆭᄀ" to "nk", "ᆭᄃ" to "nt", "ᆭᄌ" to "nch", "ᆭᄂ" to "nn", "ᆭᄅ" to "nn", "ᆮ" to "t",
             "ᆮᄋ" to "d", "ᆮᄂ" to "nn", "ᆮᄅ" to "nn", "ᆮᄆ" to "nm", "ᆮᄒ" to "th", "ᆯ" to "l",
             "ᆯᄋ" to "r", "ᆯᄂ" to "ll", "ᆯᄅ" to "ll", "ᆰ" to "k", "ᆰᄋ" to "lg", "ᆰᄂ" to "ngn",
             "ᆰᄅ" to "ngn", "ᆰᄆ" to "ngm", "ᆰᄒ" to "lkh", "ᆱ" to "m", "ᆱᄋ" to "lm", "ᆱᄂ" to "mn",
@@ -132,18 +147,18 @@ object LyricsUtils {
             "ᆲᄅ" to "mn", "ᆲᄆ" to "mm", "ᆲᄒ" to "lph", "ᆳ" to "t", "ᆳᄋ" to "ls", "ᆳᄂ" to "nn",
             "ᆳᄅ" to "nn", "ᆳᄆ" to "nm", "ᆳᄒ" to "lsh", "ᆴ" to "t", "ᆴᄋ" to "lt", "ᆴᄂ" to "nn",
             "ᆴᄅ" to "nn", "ᆴᄆ" to "nm", "ᆴᄒ" to "lth", "ᆵ" to "p", "ᆵᄋ" to "lp", "ᆵᄂ" to "mn",
-            "ᆵᄅ" to "mn", "ᆵᄆ" to "mm", "ᆵᄒ" to "lph", "ᆶ" to "l", "ᆶᄋ" to "lh", "ᆶᄂ" to "ll",
+            "ᆵᄅ" to "mn", "ᆵᄆ" to "mm", "ᆵᄒ" to "lph", "ᆶ" to "l", "ᆶᄋ" to "r", "ᆶᄀ" to "lk", "ᆶᄃ" to "lt", "ᆶᄌ" to "lch", "ᆶᄂ" to "ll",
             "ᆶᄅ" to "ll", "ᆶᄆ" to "lm", "ᆶᄒ" to "lh", "ᆷ" to "m", "ᆷᄅ" to "mn", "ᆸ" to "p",
             "ᆸᄋ" to "b", "ᆸᄂ" to "mn", "ᆸᄅ" to "mn", "ᆸᄆ" to "mm", "ᆸᄒ" to "ph", "ᆹ" to "p",
             "ᆹᄋ" to "ps", "ᆹᄂ" to "mn", "ᆹᄅ" to "mn", "ᆹᄆ" to "mm", "ᆹᄒ" to "psh", "ᆺ" to "t",
-            "ᆺᄋ" to "s", "ᆺᄂ" to "nn", "ᆺᄅ" to "nn", "ᆺᄆ" to "nm", "ᆺᄒ" to "sh", "ᆻ" to "t",
-            "ᆻᄋ" to "ss", "ᆻᄂ" to "tn", "ᆻᄅ" to "tn", "ᆻᄆ" to "nm", "ᆻᄒ" to "th", "ᆼ" to "ng",
+            "ᆺᄋ" to "s", "ᆺᄂ" to "nn", "ᆺᄅ" to "nn", "ᆺᄆ" to "nm", "ᆺᄒ" to "th", "ᆻ" to "t",
+            "ᆻᄋ" to "ss", "ᆻᄂ" to "nn", "ᆻᄅ" to "nn", "ᆻᄆ" to "nm", "ᆻᄒ" to "th", "ᆼ" to "ng", "ᆼᄅ" to "ngn",
             "ᆽ" to "t", "ᆽᄋ" to "j", "ᆽᄂ" to "nn", "ᆽᄅ" to "nn", "ᆽᄆ" to "nm", "ᆽᄒ" to "ch",
             "ᆾ" to "t", "ᆾᄋ" to "ch", "ᆾᄂ" to "nn", "ᆾᄅ" to "nn", "ᆾᄆ" to "nm", "ᆾᄒ" to "ch",
             "ᆿ" to "k", "ᆿᄋ" to "k", "ᆿᄂ" to "ngn", "ᆿᄅ" to "ngn", "ᆿᄆ" to "ngm", "ᆿᄒ" to "kh",
             "ᇀ" to "t", "ᇀᄋ" to "t", "ᇀᄂ" to "nn", "ᇀᄅ" to "nn", "ᇀᄆ" to "nm", "ᇀᄒ" to "th",
             "ᇁ" to "p", "ᇁᄋ" to "p", "ᇁᄂ" to "mn", "ᇁᄅ" to "mn", "ᇁᄆ" to "mm", "ᇁᄒ" to "ph",
-            "ᇂ" to "t", "ᇂᄋ" to "h", "ᇂᄂ" to "nn", "ᇂᄅ" to "nn", "ᇂᄆ" to "mm", "ᇂᄒ" to "t",
+            "ᇂ" to "t", "ᇂᄋ" to "", "ᇂᄃ" to "t", "ᇂᄌ" to "ch", "ᇂᄂ" to "nn", "ᇂᄅ" to "nn", "ᇂᄆ" to "mm", "ᇂᄒ" to "t",
             "ᇂᄀ" to "k"
         )
     )
@@ -164,13 +179,16 @@ object LyricsUtils {
         "ं" to "n", "ः" to "h", "ँ" to "n", "़" to "", "्" to "",
         "०" to "0", "१" to "1", "२" to "2", "३" to "3", "४" to "4",
         "५" to "5", "६" to "6", "७" to "7", "८" to "8", "९" to "9",
-        "ॐ" to "Om", "ऽ" to "",
+        "ॐ" to "Om", "ऽ" to "", "।" to ".", "॥" to ".",
+        "ऑ" to "o", "ऍ" to "e", "ऎ" to "e", "ऒ" to "o", "ॉ" to "o", "ॅ" to "e", "ॆ" to "e", "ॊ" to "o", "ळ" to "l",
         "क़" to "q", "ख़" to "kh", "ग़" to "g", "ज़" to "z", "ड़" to "r", "ढ़" to "rh", "फ़" to "f", "य़" to "y",
         // Decomposed characters with Nukta
         "क\u093C" to "q", "ख\u093C" to "kh", "ग\u093C" to "g", "ज\u093C" to "z", "ड\u093C" to "r", "ढ\u093C" to "rh", "फ\u093C" to "f", "य\u093C" to "y"
     )
 
     private val GURMUKHI_ROMAJI_MAP: Map<String, String> = mapOf(
+        "ਆ" to "aa", "ਇ" to "i", "ਈ" to "ee", "ਉ" to "u", "ਊ" to "oo",
+        "ਏ" to "e", "ਐ" to "ai", "ਓ" to "o", "ਔ" to "au",
         "ੳ" to "o", "ਅ" to "a", "ੲ" to "e", "ਸ" to "s", "ਹ" to "h",
         "ਕ" to "k", "ਖ" to "kh", "ਗ" to "g", "ਘ" to "gh", "ਙ" to "ng",
         "ਚ" to "ch", "ਛ" to "chh", "ਜ" to "j", "ਝ" to "jh", "ਞ" to "ny",
@@ -182,7 +200,7 @@ object LyricsUtils {
         "ਾ" to "aa", "ਿ" to "i", "ੀ" to "ee", "ੁ" to "u", "ੂ" to "oo",
         "ੇ" to "e", "ੈ" to "ai", "ੋ" to "o", "ੌ" to "au",
         "ੰ" to "n", "ਂ" to "n", "ੱ" to "", "੍" to "", "਼" to "",
-        "ੴ" to "Ek Onkar",
+        "ੴ" to "Ek Onkar", "ਃ" to "h", "ਁ" to "n", "ੵ" to "y", "।" to ".", "॥" to ".",
         "੦" to "0", "੧" to "1", "੨" to "2", "੩" to "3", "੪" to "4",
         "੫" to "5", "੬" to "6", "੭" to "7", "੮" to "8", "੯" to "9"
     )
@@ -220,7 +238,8 @@ object LyricsUtils {
         "ң" to "ng", "ҥ" to "ng", "ҧ" to "p", "ҩ" to "o", "ҫ" to "s",
         "ҭ" to "t", "ү" to "u", "ұ" to "u", "ҳ" to "kh", "ҵ" to "ts",
         "ҷ" to "ch", "ҹ" to "ch", "һ" to "h", "ҽ" to "ch", "ҿ" to "ch",
-        "ќ" to "ḱ", "ө" to "ö"
+        "ќ" to "ḱ", "ө" to "ö",
+        "Ә" to "Ä", "ә" to "ä"
     )
 
     private val RUSSIAN_ROMAJI_MAP: Map<String, String> = mapOf(
@@ -237,10 +256,10 @@ object LyricsUtils {
 
     private val SERBIAN_ROMAJI_MAP: Map<String, String> = mapOf(
         "Ж" to "Ž", "Љ" to "Lj", "Њ" to "Nj", "Ц" to "C", "Ч" to "Č",
-        "Џ" to "Dž", "Ш" to "Š", "Х" to "H",
+        "Џ" to "Dž", "Ш" to "Š", "Х" to "H", "Ј" to "J",
 
         "ж" to "ž", "љ" to "lj", "њ" to "nj", "ц" to "c", "ч" to "č",
-        "џ" to "dž", "ш" to "š", "х" to "h"
+        "џ" to "dž", "ш" to "š", "х" to "h", "ј" to "j"
     )
 
     private val BULGARIAN_ROMAJI_MAP: Map<String, String> = mapOf(
@@ -824,19 +843,6 @@ object LyricsUtils {
             }.toList()
     }
 
-    fun findCurrentLineIndex(
-        lines: List<LyricsEntry>,
-        position: Long,
-    ): Int {
-        val threshold = 100L
-        for (index in lines.indices) {
-            if (lines[index].time >= position + threshold) {
-                return index - 1
-            }
-        }
-        return lines.lastIndex
-    }
-
     /**
      * Returns the set of line indices that are currently active (being sung).
      * A line is active if playback position >= line.time AND position < line end time.
@@ -891,24 +897,26 @@ object LyricsUtils {
     } */
 
     suspend fun romanizeJapanese(text: String, tokenizer: () -> Tokenizer? = { null }): String = withContext(Dispatchers.Default) {
-        val tokenizer = tokenizer()
-            ?: return@withContext katakanaToRomaji(text.map { if (it in '\u3041'..'\u3096') it + 0x60 else it }.joinToString(""))
-        val tokens = tokenizer.tokenize(text)
-        val romanizedTokens = tokens.mapIndexed { index, token ->
-            val currentReading = if (token.reading.isNullOrEmpty() || token.reading == "*") {
-                token.surface
-            } else {
-                token.reading
+        // also turns half-width kana into the usual ones
+        val line = Normalizer.normalize(text, Normalizer.Form.NFKC)
+        val tokens = tokenizer()?.tokenize(line) ?: return@withContext katakanaToRomaji(toKatakana(line))
+        val readings = tokens.map { token ->
+            when {
+                token.partOfSpeechLevel1 == "助詞" && token.surface == "は" -> "ワ"
+                token.partOfSpeechLevel1 == "助詞" && token.surface == "へ" -> "エ"
+                token.reading.isNullOrEmpty() || token.reading == "*" -> toKatakana(token.surface)
+                else -> token.reading
             }
-            val nextTokenReading = if (index + 1 < tokens.size) {
-                tokens[index + 1].reading?.takeIf { it.isNotEmpty() && it != "*" } ?: tokens[index + 1].surface
-            } else {
-                null
-            }
-            katakanaToRomaji(currentReading, nextTokenReading)
         }
-        romanizedTokens.joinToString(" ")
+        // a small tsu doubles the next word's first letter, so the two belong together: itte, not it te
+        readings.mapIndexed { index, reading -> katakanaToRomaji(reading, readings.getOrNull(index + 1)) + if (reading.endsWith('ッ')) "" else " " }
+            .joinToString("")
+            .replace(Regex("\\s+([,.!?~])"), "$1")
+            .replace(Regex("(?<=\\w) ' (?=\\w)"), "'")
     }
+
+    private fun toKatakana(text: String) =
+        text.map { if (it in '\u3041'..'\u3096' || it in '\u309D'..'\u309E') it + 0x60 else it }.joinToString("")
 
     fun katakanaToRomaji(katakana: String?, nextKatakana: String? = null): String {
         if (katakana.isNullOrEmpty()) return ""
@@ -929,12 +937,8 @@ object LyricsUtils {
             }
 
             if (!consumed && katakana[i] == 'ッ') {
-                val nextCharToDouble = nextKatakana?.getOrNull(0)
-                if (nextCharToDouble != null) {
-                    val nextCharRomaji = KANA_ROMAJI_MAP[nextCharToDouble.toString()]?.getOrNull(0)?.toString()
-                        ?: nextCharToDouble.toString()
-                    romajiBuilder.append(nextCharRomaji.lowercase().trim())
-                }
+                val next = katakana.getOrNull(i + 1) ?: nextKatakana?.getOrNull(0)
+                KANA_ROMAJI_MAP[next?.toString()]?.firstOrNull()?.takeIf { it.isLetter() && it !in "aeiou" }?.let(romajiBuilder::append)
                 i += 1
                 consumed = true
             }
@@ -969,17 +973,23 @@ object LyricsUtils {
                 val jungChar = (0x1161 + jungIndex).toChar().toString()
                 val jongChar = if (jongIndex == 0) null else (0x11A7 + jongIndex).toChar().toString()
 
-                if (prevFinal != null) {
-                    val contextKey = prevFinal + choChar
-                    val jong = HANGUL_ROMAJA_MAP["jong"]?.get(contextKey)
-                        ?: HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal)
-                        ?: prevFinal
-                    romajaBuilder.append(jong)
+                val jongs = HANGUL_ROMAJA_MAP.getValue("jong")
+                val met = prevFinal?.let { final ->
+                    when {
+                        // 같이 is read gachi, 굳이 guji
+                        choChar == "ᄋ" && jungChar == "ᅵ" && final == "ᇀ" -> "ch"
+                        choChar == "ᄋ" && jungChar == "ᅵ" && final == "ᆮ" -> "j"
+                        else -> jongs[final + choChar]
+                    }
                 }
-
-                val cho = HANGUL_ROMAJA_MAP["cho"]?.get(choChar) ?: choChar
-                val jung = HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar
-                romajaBuilder.append(cho).append(jung)
+                if (met != null) {
+                    // the sound of both letters together, so the second one isn't written again
+                    romajaBuilder.append(met)
+                } else {
+                    prevFinal?.let { romajaBuilder.append(jongs[it] ?: it) }
+                    romajaBuilder.append(HANGUL_ROMAJA_MAP["cho"]?.get(choChar) ?: choChar)
+                }
+                romajaBuilder.append(HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar)
                 prevFinal = jongChar
             } else {
                 if (prevFinal != null) {
@@ -987,7 +997,9 @@ object LyricsUtils {
                     romajaBuilder.append(jong)
                     prevFinal = null
                 }
-                romajaBuilder.append(char)
+                // letters on their own, as in ㅋㅋㅋ
+                val letter = if (char in '\u3131'..'\u318E') Normalizer.normalize(char.toString(), Normalizer.Form.NFKC) else null
+                romajaBuilder.append(letter?.let { HANGUL_ROMAJA_MAP["cho"]?.get(it) ?: HANGUL_ROMAJA_MAP["jung"]?.get(it) } ?: char)
             }
         }
 
@@ -1004,7 +1016,7 @@ object LyricsUtils {
         val builder = StringBuilder(text.length * 2)
         for (ch in text) {
             if (ch in '\u4E00'..'\u9FFF') {
-                val py = Pinyin.toPinyin(ch).lowercase(Locale.getDefault())
+                val py = Pinyin.toPinyin(ch).lowercase(Locale.ROOT).replace('v', 'ü')
                 builder.append(py).append(' ')
             } else {
                 builder.append(ch)
@@ -1301,25 +1313,10 @@ object LyricsUtils {
         }
     }
 
-    fun isJapanese(text: String): Boolean {
-        return text.any { char ->
-            (char in '\u3040'..'\u309F') || // Hiragana
-                    (char in '\u30A0'..'\u30FF') || // Katakana
-                    (char in '\u4E00'..'\u9FFF') // CJK Unified Ideographs
-        }
-    }
-
     fun isKorean(text: String): Boolean {
         return text.any { char ->
             (char in '\uAC00'..'\uD7A3') // Hangul Syllables
         }
-    }
-
-    fun isChinese(text: String): Boolean {
-        if (text.isEmpty()) return false
-        val cjkCharCount = text.count { char -> char in '\u4E00'..'\u9FFF' }
-        val hiraganaKatakanaCount = text.count { char -> (char in '\u3040'..'\u309F') || (char in '\u30A0'..'\u30FF') }
-        return cjkCharCount > 0 && (hiraganaKatakanaCount.toDouble() / text.length.toDouble()) < 0.1
     }
 
     fun isHindi(text: String): Boolean {
@@ -1329,28 +1326,87 @@ object LyricsUtils {
     }
 
     suspend fun romanizeHindi(text: String): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder(text.length)
-        var i = 0
-        while (i < text.length) {
-            var consumed = false
-            // Check for 2-character sequences (e.g. char + nukta)
-            if (i + 1 < text.length) {
-                val twoCharCandidate = text.substring(i, i + 2)
-                val mappedTwoChar = DEVANAGARI_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    sb.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
+        romanizeIndic(text, DEVANAGARI_ROMAJI_MAP, block = 0x0900)
+    }
 
-            if (!consumed) {
-                val charStr = text[i].toString()
-                sb.append(DEVANAGARI_ROMAJI_MAP[charStr] ?: charStr)
-                i += 1
+    private class Akshara(val sound: String, var vowel: String, val tail: String, val inherent: Boolean)
+
+    /**
+     * Devanagari and Gurmukhi, laid out alike from [block] on. A consonant with no vowel sign carries an unwritten "a",
+     * which isn't said at the end of a word, nor between two spoken vowels: कमल is kamal, करना karnaa.
+     */
+    private fun romanizeIndic(text: String, letters: Map<String, String>, block: Int): String {
+        val map = letters.mapKeys { Normalizer.normalize(it.key, Normalizer.Form.NFC) }
+        val line = Normalizer.normalize(text, Normalizer.Form.NFC)
+        fun at(i: Int) = line.getOrNull(i)?.code?.minus(block) ?: -1
+        fun isConsonant(i: Int) = at(i) in 0x15..0x39 || at(i) in 0x58..0x5F
+        fun isSign(i: Int) = at(i) in 0x3E..0x4C
+        fun isTail(i: Int) = at(i) in 0x01..0x03 || (block == 0x0A00 && at(i) == 0x70)
+        val halant = 0x4D
+        val nukta = 0x3C
+        val adhak = 0x71
+
+        val out = StringBuilder(line.length * 2)
+        val word = mutableListOf<Akshara>()
+
+        fun flush() {
+            for (i in word.indices.reversed()) {
+                val a = word[i]
+                if (!a.inherent || a.tail.isNotEmpty()) continue
+                val last = i == word.lastIndex
+                val before = i > 0 && (word[i - 1].vowel.isNotEmpty() || word[i - 1].tail.isNotEmpty())
+                if (if (last) before else before && word[i + 1].vowel.isNotEmpty() && word[i + 1].sound.isNotEmpty()) a.vowel = ""
+            }
+            word.forEach { out.append(it.sound).append(it.vowel).append(it.tail) }
+            word.clear()
+        }
+
+        var i = 0
+        var doubled = false
+        while (i < line.length) {
+            var sound = ""
+            if (isConsonant(i)) {
+                while (isConsonant(i)) {
+                    val length = (3 downTo 1).first { n -> n == 1 || (i + n <= line.length && line.substring(i, i + n) in map) }
+                    val said = map[line.substring(i, i + length)] ?: line.substring(i, i + length)
+                    if (doubled) sound += said.take(1)
+                    doubled = false
+                    sound += said
+                    i += length
+                    if (at(i) == nukta) i++
+                    if (at(i) == halant) i++ else break
+                }
+                val silent = at(i - 1) == halant
+                val sign = if (isSign(i)) map[line[i++].toString()].orEmpty() else null
+                var tail = ""
+                while (isTail(i)) tail += map[line[i++].toString()].orEmpty()
+                word += Akshara(sound, sign ?: if (silent) "" else "a", tail, inherent = sign == null && !silent)
+                if (at(i) == adhak && block == 0x0A00) {
+                    doubled = true
+                    i++
+                    // the vowel before a doubled consonant is always said
+                    word[word.lastIndex] = Akshara(sound, word.last().vowel, tail, inherent = false)
+                }
+            } else if (at(i) in 0x04..0x14 || at(i) == 0x72 || at(i) == 0x73) {
+                // a vowel letter of its own; Gurmukhi may put a sign on it
+                val base = map[line[i++].toString()].orEmpty()
+                val vowel = if (isSign(i)) map[line[i++].toString()].orEmpty() else base
+                var tail = ""
+                while (isTail(i)) tail += map[line[i++].toString()].orEmpty()
+                word += Akshara("", vowel, tail, inherent = false)
+                if (at(i) == adhak && block == 0x0A00) {
+                    doubled = true
+                    i++
+                }
+            } else {
+                flush()
+                doubled = false
+                out.append(map[line[i].toString()] ?: line[i])
+                i++
             }
         }
-        sb.toString()
+        flush()
+        return out.toString()
     }
 
     fun isPunjabi(text: String): Boolean {
@@ -1360,44 +1416,7 @@ object LyricsUtils {
     }
 
     suspend fun romanizePunjabi(text: String): String = withContext(Dispatchers.Default) {
-        val sb = StringBuilder(text.length)
-        var i = 0
-        while (i < text.length) {
-            val char = text[i]
-            var consumed = false
-
-            // Check for Adhak (Gemination)
-            if (char == '\u0A71') {
-                 // Double next consonant if possible
-                 if (i + 1 < text.length) {
-                     val nextCharStr = text[i+1].toString()
-                     val nextMapped = GURMUKHI_ROMAJI_MAP[nextCharStr]
-                     if (nextMapped != null && nextMapped.isNotEmpty()) {
-                         sb.append(nextMapped[0])
-                     }
-                 }
-                 i++
-                 continue
-            }
-
-            // Check for 2-character sequences (e.g. char + nukta)
-            if (i + 1 < text.length) {
-                val twoCharCandidate = text.substring(i, i + 2)
-                val mappedTwoChar = GURMUKHI_ROMAJI_MAP[twoCharCandidate]
-                if (mappedTwoChar != null) {
-                    sb.append(mappedTwoChar)
-                    i += 2
-                    consumed = true
-                }
-            }
-
-            if (!consumed) {
-                val str = char.toString()
-                sb.append(GURMUKHI_ROMAJI_MAP[str] ?: str)
-                i++
-            }
-        }
-        sb.toString()
+        romanizeIndic(text, GURMUKHI_ROMAJI_MAP, block = 0x0A00)
     }
 
     suspend fun romanize(
@@ -1408,25 +1427,33 @@ object LyricsUtils {
         japaneseTokenizer: () -> Tokenizer? = { null },
     ): String? {
         fun on(language: String) = language in enabledLanguages
-        val result = when {
-            isKorean(line) -> if (on("Korean")) romanizeKorean(line) else null
-            line.any(::isKana) -> if (on("Japanese")) romanizeJapanese(line, japaneseTokenizer) else null
-            line.any(::isHan) -> when {
-                songIsJapanese(text) -> if (on("Japanese")) romanizeJapanese(line, japaneseTokenizer) else null
-                on("Chinese") -> romanizeChinese(line)
+        // some files spell one Korean syllable as separate letters
+        val whole = Normalizer.normalize(line, Normalizer.Form.NFC)
+        val hanAsJapanese = songIsJapanese(text)
+        var result = when {
+            isKorean(whole) -> if (on("Korean")) romanizeKorean(whole) else null
+            whole.any(::isKana) -> if (on("Japanese")) romanizeJapanese(whole, japaneseTokenizer) else null
+            whole.any(::isHan) -> when {
+                hanAsJapanese -> if (on("Japanese")) romanizeJapanese(whole, japaneseTokenizer) else null
+                on("Chinese") -> romanizeChinese(whole)
                 else -> null
             }
-            isHindi(line) -> if (on("Hindi")) romanizeHindi(line) else null
-            isPunjabi(line) -> if (on("Punjabi")) romanizePunjabi(line) else null
-            line.any { it in '\u0400'..'\u04FF' } -> {
-                val language = (if (romanizeCyrillicByLine) cyrillicLanguage(line) else null)
+            isHindi(whole) -> if (on("Hindi")) romanizeHindi(whole) else null
+            isPunjabi(whole) -> if (on("Punjabi")) romanizePunjabi(whole) else null
+            whole.any { it in '\u0400'..'\u04FF' } -> {
+                val language = (if (romanizeCyrillicByLine) cyrillicLanguage(whole) else null)
                     ?: cyrillicLanguage(text)
                     ?: CYRILLIC_LANGUAGES.firstOrNull(::on)
-                if (language != null && on(language)) romanizeCyrillic(line, language) else null
+                if (language != null && on(language)) romanizeCyrillic(whole, language) else null
             }
             else -> null
         }
+        // a line can mix scripts: read what the first pass left over
+        if (result?.any(::isKana) == true && on("Japanese")) result = romanizeJapanese(result, japaneseTokenizer)
+        if (result?.any(::isHan) == true && !hanAsJapanese && on("Chinese")) result = romanizeChinese(result)
         val cleaned = result?.replace(Regex("\\s+"), " ")?.trim() ?: return null
+        // Half-read is worse than not read: the leftover letters would just stand there twice. Kanji need the dictionary.
+        if (cleaned.any { isKana(it) || isHan(it) || it in '\uAC00'..'\uD7A3' }) return null
         if (cleaned.isEmpty()) return null
         if (foldForComparison(cleaned) == foldForComparison(line)) return null
         return cleaned
@@ -1466,9 +1493,9 @@ object LyricsUtils {
 
     private val CYRILLIC_LANGUAGES = listOf("Russian", "Ukrainian", "Bulgarian", "Belarusian", "Serbian", "Macedonian", "Kyrgyz")
 
-    private fun isKana(char: Char) = char in '\u3040'..'\u309F' || char in '\u30A0'..'\u30FF'
+    private fun isKana(char: Char) = char in '\u3041'..'\u3096' || char in '\u30A1'..'\u30FA' || char in '\uFF66'..'\uFF9D'
 
-    private fun isHan(char: Char) = char in '\u4E00'..'\u9FFF'
+    private fun isHan(char: Char) = char in '\u4E00'..'\u9FFF' || char in '\u3400'..'\u4DBF' || char == '々'
 
     private fun songIsJapanese(text: String): Boolean {
         val kana = text.count(::isKana)
@@ -1493,16 +1520,5 @@ object LyricsUtils {
 
     private fun isCyrillicVowel(char: Char): Boolean {
         return "АаЕеЄєИиІіЇїОоУуЮюЯяЫыЭэ".contains(char)
-    }
-
-    fun isWordSynced(lyrics: String): Boolean {
-        return (lyrics.contains("<") && lyrics.contains(">") && (lyrics.contains("|") || lyrics.contains(":"))) ||
-                lyrics.contains(RICH_SYNC_WORD_REGEX)
-    }
-
-    fun isLineSynced(lyrics: String): Boolean {
-        return lyrics.contains(TIME_REGEX) ||
-                lyrics.contains(PAXSENIX_AGENT_LINE_REGEX) ||
-                lyrics.contains(PAXSENIX_BG_LINE_REGEX)
     }
 }

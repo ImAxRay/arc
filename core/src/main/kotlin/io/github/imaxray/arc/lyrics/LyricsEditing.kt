@@ -132,6 +132,9 @@ fun computeUndoRewindTargetMs(
 private val LEADING_LRC_TIME = Regex("""^\[(\d+):(\d{2})\.(\d{2,3})\]\s*""")
 private val ANY_LRC_TIME = Regex("""\[\d+:\d{2}\.\d{2,3}\]\s*""")
 private val ANY_WORD_TIME = Regex("""<\d+:\d{2}\.\d{2,3}>\s*""")
+
+/** Arc's own word line, `<word:startSec:endSec|...>`. */
+private val WORD_LINE = Regex("""(?m)^<.+:\d+(\.\d+)?:\d+(\.\d+)?>\s*$""")
 /** Shifts every `start:end` pair (in seconds) of a `<word:start:end|...>` line by [shiftMs]. */
 private fun shiftWordLine(line: String, shiftMs: Long): String {
     if (shiftMs == 0L) return line
@@ -181,7 +184,7 @@ fun formatClockPrecise(ms: Long): String {
 /** Classifies raw lyrics text as word-synced, line-synced, or plain. */
 fun detectLyricsSyncKind(raw: String): LyricsSyncKind {
     if (raw.isBlank()) return LyricsSyncKind.PLAIN
-    if (ANY_WORD_TIME.containsMatchIn(raw)) return LyricsSyncKind.WORD_SYNCED
+    if (ANY_WORD_TIME.containsMatchIn(raw) || WORD_LINE.containsMatchIn(raw)) return LyricsSyncKind.WORD_SYNCED
     if (ANY_LRC_TIME.containsMatchIn(raw)) return LyricsSyncKind.LINE_SYNCED
     return LyricsSyncKind.PLAIN
 }

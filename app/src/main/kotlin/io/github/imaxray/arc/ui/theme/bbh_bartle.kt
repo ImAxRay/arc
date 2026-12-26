@@ -1,0 +1,10 @@
+package io.github.imaxray.arc.ui.theme
+
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import io.github.imaxray.arc.R
+
+val bbh_bartle = FontFamily(
+    Font(R.font.bbh_bartle_regular, FontWeight.Normal)
+)

@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.Metrolist" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Arc" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowMinWidthMinor">100%</item>
@@ -13,7 +13,7 @@
     </style>
 
     <!-- Transparent theme for Music Recognizer Tile Service -->
-    <style name="Theme.Metrolist.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <style name="Theme.Arc.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowIsFloating">false</item>
@@ -29,7 +29,7 @@
         <item name="android:maxLines">1</item>
         <item name="android:textAllCaps">true</item>
         <item name="android:textColor">@color/arc_widget_ink_soft</item>
-        <item name="android:textSize">9sp</item>
+        <item name="android:textSize">9.5sp</item>
     </style>
 
     <style name="ArcWidgetTitle">
@@ -56,7 +56,7 @@
         <item name="android:fontFamily">sans-serif-thin</item>
         <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:letterSpacing">0.02</item>
+        <item name="android:letterSpacing">-0.02</item>
         <item name="android:maxLines">1</item>
         <item name="android:textColor">@color/arc_widget_ink</item>
     </style>
